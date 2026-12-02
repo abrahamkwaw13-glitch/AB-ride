@@ -205,7 +205,7 @@ const driverMessage = document.createElement('p');
 driverPanel.querySelector('h2').textContent =
   'AB Ride Driver Registration';
 
-driverPanel.querySelector('label:has(#driverchoice)').hidden = true;
+el('driverchoice').closest('label').style.display = 'none';
 el('jobs').hidden = true;
 
 driverForm.after(driverMessage);
