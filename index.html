@@ -198,4 +198,138 @@ actions.forEach(([label, status, color]) => {
     }
   );
 });
+  const driverPanel = el('driver');
+const driverForm = el('register');
+const driverMessage = document.createElement('p');
+
+driverPanel.querySelector('h2').textContent =
+  'AB Ride Driver Registration';
+
+driverPanel.querySelector('label:has(#driverchoice)').hidden = true;
+el('jobs').hidden = true;
+
+driverForm.after(driverMessage);
+driverPanel.hidden = true;
+
+let stopDriver = null;
+let stopDriverAdmin = null;
+
+const driverAdminList = document.createElement('div');
+adminPanel.appendChild(driverAdminList);
+
+onAuthStateChanged(auth, user => {
+  if (stopDriver) stopDriver();
+  if (stopDriverAdmin) stopDriverAdmin();
+
+  driverPanel.hidden = !user;
+  driverForm.hidden = true;
+  driverMessage.textContent = '';
+  driverAdminList.replaceChildren();
+
+  if (!user) return;
+
+  stopDriver = onSnapshot(
+    doc(db, 'drivers', user.uid),
+    snap => {
+      driverForm.hidden = snap.exists();
+
+      driverMessage.textContent = snap.exists()
+        ? (snap.data().approved
+          ? 'Driver approved'
+          : 'Waiting for admin approval')
+        : 'Register as an AB Ride driver.';
+    },
+    error => {
+      driverMessage.textContent = error.code;
+    }
+  );
+
+  if (user.uid !== adminUID) return;
+
+  stopDriverAdmin = onSnapshot(
+    collection(db, 'drivers'),
+    snapshot => {
+      driverAdminList.replaceChildren();
+
+      const heading = document.createElement('h2');
+      heading.textContent = 'Manage Drivers';
+      driverAdminList.appendChild(heading);
+
+      snapshot.forEach(driver => {
+        const data = driver.data();
+        const box = document.createElement('article');
+        const info = document.createElement('p');
+
+        info.textContent = data.name + ' - ' +
+          data.plate + ' - ' +
+          (data.approved ? 'Approved' : 'Pending');
+
+        const button = document.createElement('button');
+
+        button.textContent = data.approved
+          ? 'Revoke approval'
+          : 'Approve driver';
+
+        button.onclick = async () => {
+          if (!confirm(button.textContent + '?')) return;
+
+          button.disabled = true;
+
+          try {
+            await setDoc(
+              doc(db, 'drivers', driver.id),
+              {approved: !data.approved},
+              {merge: true}
+            );
+          } catch (error) {
+            alert(error.code);
+          } finally {
+            button.disabled = false;
+          }
+        };
+
+        box.append(info, button);
+        driverAdminList.appendChild(box);
+      });
+    },
+    error => {
+      driverAdminList.textContent = error.code;
+    }
+  );
+});
+
+driverForm.onsubmit = async e => {
+  e.preventDefault();
+
+  const user = auth.currentUser;
+  if (!user) return;
+
+  const data = new FormData(driverForm);
+  const name = data.get('name').trim();
+  const plate = data.get('plate').trim();
+
+  if (!name || !plate ||
+      name.length > 100 || plate.length > 30) {
+    driverMessage.textContent = 'Enter a valid name and vehicle number.';
+    return;
+  }
+
+  const button = driverForm.querySelector('button');
+  button.disabled = true;
+
+  try {
+    await setDoc(doc(db, 'drivers', user.uid), {
+      name,
+      plate,
+      approved: false,
+      createdAt: serverTimestamp()
+    });
+
+    driverForm.reset();
+  } catch (error) {
+    driverMessage.textContent = error.code;
+  } finally {
+    button.disabled = false;
+  }
+};
 </script></html>
