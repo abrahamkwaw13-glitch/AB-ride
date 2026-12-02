@@ -80,4 +80,77 @@ bookingForm.onsubmit = async e=>{
     button.disabled = false;
   }
 };
+const adminUID = '6eNzFt84BoWCp4E7mG1vEQOgQYb2';
+
+const adminPanel = document.createElement('section');
+adminPanel.hidden = true;
+adminPanel.style.padding = '20px';
+adminPanel.style.marginTop = '20px';
+adminPanel.style.border = '1px solid #ddd';
+
+const adminTitle = document.createElement('h2');
+adminTitle.textContent = 'AB Ride Admin Dashboard';
+
+const adminRides = document.createElement('div');
+
+adminPanel.append(adminTitle, adminRides);
+document.body.appendChild(adminPanel);
+
+let stopAdminRides = null;
+
+onAuthStateChanged(auth, user => {
+  if (stopAdminRides) {
+    stopAdminRides();
+    stopAdminRides = null;
+  }
+
+  adminPanel.hidden = true;
+  adminRides.replaceChildren();
+
+  if (!user || user.uid !== adminUID) return;
+
+  adminPanel.hidden = false;
+  adminRides.textContent = 'Loading rides...';
+
+  stopAdminRides = onSnapshot(
+    collection(db, 'rides'),
+    snapshot => {
+      adminRides.replaceChildren();
+
+      const total = document.createElement('h3');
+      total.textContent = 'Total rides: ' + snapshot.size;
+      adminRides.appendChild(total);
+
+      snapshot.forEach(ride => {
+        const data = ride.data();
+        const item = document.createElement('div');
+
+        item.style.padding = '15px';
+        item.style.marginBottom = '10px';
+        item.style.border = '1px solid #ccc';
+
+        const details = [
+          'Ride ID: ' + ride.id,
+          'Passenger: ' + data.passengerId,
+          'Pickup: ' + data.pickup,
+          'Destination: ' + data.destination,
+          'Payment: ' + data.payment,
+          'Status: ' + data.status
+        ];
+
+        details.forEach(detail => {
+          const p = document.createElement('p');
+          p.textContent = detail;
+          item.appendChild(p);
+        });
+
+        adminRides.appendChild(item);
+      });
+    },
+    error => {
+      adminRides.textContent =
+        'Dashboard error: ' + error.code;
+    }
+  );
+});
 </script></html>
