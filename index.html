@@ -555,6 +555,284 @@ status:'Completed'
 if(snapshot.empty)box.textContent='No rides yet.';
 },e=>el('adminRides').textContent='Dashboard error: '+e.code);
 }
+
+  // AB RIDE GPS UPGRADE
+
+import {writeBatch} from
+'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+
+let pickupGPS = null;
+let gpsRequest = 0;
+let gpsMap = null;
+let gpsMarker = null;
+let gpsCircle = null;
+let mapLoading = null;
+
+const gpsForm = el('booking');
+
+const gpsPanel = document.createElement('div');
+
+gpsPanel.innerHTML = `
+<button type="button" id="gpsButton"
+style="width:100%;margin:8px 0">
+📍 Use my current location
+</button>
+<p id="gpsMessage" role="status">
+GPS is optional. You can also book using landmarks.
+</p>
+<button type="button" id="gpsClear" hidden>
+Remove GPS location
+</button>
+<div id="gpsMap" hidden
+style="height:260px;border-radius:12px;margin:12px 0">
+</div>
+`;
+
+gpsForm.elements.pickup.closest('label').after(gpsPanel);
+
+function loadGPSMap(){
+  if(window.L)return Promise.resolve(window.L);
+
+  if(!mapLoading){
+    mapLoading = new Promise((resolve,reject)=>{
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href =
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(css);
+
+      const script = document.createElement('script');
+      script.src =
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.onload = ()=>resolve(window.L);
+      script.onerror = ()=>{
+        mapLoading = null;
+        script.remove();
+        reject(new Error('Map unavailable'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  return mapLoading;
+}
+
+function clearGPS(){
+  gpsRequest++;
+  pickupGPS = null;
+  el('gpsButton').disabled = false;
+  el('gpsClear').hidden = true;
+  el('gpsMap').hidden = true;
+  el('gpsMessage').textContent =
+  'GPS is optional. You can also book using landmarks.';
+
+  if(gpsMap){
+    gpsMap.remove();
+    gpsMap = null;
+    gpsMarker = null;
+    gpsCircle = null;
+  }
+}
+
+el('gpsClear').onclick = clearGPS;
+
+gpsForm.addEventListener('reset',clearGPS);
+
+el('gpsButton').onclick = ()=>{
+  const user = auth.currentUser;
+  if(!user)return;
+
+  if(!navigator.geolocation){
+    el('gpsMessage').textContent =
+    'GPS is unavailable on this device.';
+    return;
+  }
+
+  clearGPS();
+  const current = ++gpsRequest;
+  const session = generation;
+
+  el('gpsButton').disabled = true;
+  el('gpsMessage').textContent =
+  'Finding your location...';
+
+  navigator.geolocation.getCurrentPosition(
+    async position=>{
+      if(current!==gpsRequest ||
+      session!==generation ||
+      auth.currentUser?.uid!==user.uid)return;
+
+      const c = position.coords;
+
+      pickupGPS = {
+        latitude:c.latitude,
+        longitude:c.longitude,
+        accuracy:c.accuracy
+      };
+
+      el('gpsButton').disabled = false;
+      el('gpsClear').hidden = false;
+
+      el('gpsMessage').textContent =
+      'GPS found. Accuracy: approximately '+
+      Math.round(c.accuracy)+' metres.';
+
+      try{
+        const L = await loadGPSMap();
+
+        if(current!==gpsRequest ||
+        session!==generation)return;
+
+        el('gpsMap').hidden = false;
+
+        const point = [c.latitude,c.longitude];
+
+        gpsMap = L.map('gpsMap').setView(point,16);
+
+        L.tileLayer(
+          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          {
+            maxZoom:19,
+            attribution:'&copy; OpenStreetMap contributors'
+          }
+        ).addTo(gpsMap);
+
+        gpsMarker = L.marker(point)
+          .addTo(gpsMap)
+          .bindPopup('Your pickup location')
+          .openPopup();
+
+        gpsCircle = L.circle(point,{
+          radius:c.accuracy
+        }).addTo(gpsMap);
+
+        setTimeout(()=>{
+          if(gpsMap)gpsMap.invalidateSize();
+        },200);
+
+      }catch(error){
+        el('gpsMessage').textContent +=
+        ' Map unavailable, but GPS is ready.';
+      }
+    },
+    error=>{
+      if(current!==gpsRequest ||
+      session!==generation)return;
+
+      el('gpsButton').disabled = false;
+      el('gpsMessage').textContent =
+      'Unable to get location. Allow location access or use a landmark.';
+    },
+    {
+      enableHighAccuracy:true,
+      timeout:20000,
+      maximumAge:0
+    }
+  );
+};
+
+el('passengerTab').addEventListener('click',()=>{
+  setTimeout(()=>{
+    if(gpsMap)gpsMap.invalidateSize();
+  },200);
+});
+
+// SAVE BOOKING AND PRIVATE GPS LOCATION
+
+gpsForm.onsubmit = async e=>{
+  e.preventDefault();
+
+  const user = auth.currentUser;
+  if(!user)return;
+
+  const session = generation;
+  const data = new FormData(gpsForm);
+  const pickup = data.get('pickup').trim();
+  const destination = data.get('destination').trim();
+
+  if(!pickup || !destination)return;
+
+  const button = gpsForm.querySelector(
+    'button:not([type="button"])'
+  );
+
+  if(button.disabled)return;
+
+  const location = pickupGPS ?
+    {...pickupGPS} : null;
+
+  button.disabled = true;
+  el('gpsButton').disabled = true;
+  el('gpsClear').disabled = true;
+
+  el('bookingStatus').textContent =
+  'Sending ride request...';
+
+  try{
+    const rideRef = doc(collection(db,'rides'));
+    const batch = writeBatch(db);
+
+    batch.set(rideRef,{
+      passengerId:user.uid,
+      pickup,
+      destination,
+      payment:'Cash',
+      status:'Requested',
+      createdAt:serverTimestamp()
+    });
+
+    if(location){
+      batch.set(
+        doc(db,'rideLocations',rideRef.id),
+        {
+          ...location,
+          createdAt:serverTimestamp()
+        }
+      );
+    }
+
+    await batch.commit();
+
+    if(session===generation &&
+    auth.currentUser?.uid===user.uid){
+      gpsForm.reset();
+
+      el('bookingStatus').textContent =
+      location
+      ? 'Ride requested with GPS. Waiting for a driver.'
+      : 'Ride requested. Waiting for a driver.';
+    }
+
+  }catch(error){
+    if(session===generation){
+      el('bookingStatus').textContent =
+      'Booking failed: '+(error.code||error.message);
+    }
+  }finally{
+    button.disabled = false;
+    el('gpsButton').disabled = false;
+    el('gpsClear').disabled = false;
+  }
+};
+
+// ASSIGNED DRIVER PICKUP MAP
+
+const originalAction = action;
+
+action = function(box,label,work,uid){
+
+  originalAction(box,label,work,uid);
+
+  if(label!=='Complete ride' ||
+  box.parentElement?.id!=='assigned')return;
+
+  // Pickup navigation will be attached in the
+  // next driver tracking upgrade.
+};
+
+// END AB RIDE GPS UPGRADE
+
+
 </script>
 </body>
 </html>
