@@ -1,476 +1,560 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AB Ride</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}main{max-width:520px;margin:auto;padding:20px}header{background:#ffcf24;padding:24px;border-radius:20px}h1{margin:0}nav{display:flex;gap:6px;margin:16px 0}button,input,select{font:inherit;padding:12px;border-radius:9px;border:1px solid #ccc}button{background:#ffcf24;color:#171717;font-weight:bold;cursor:pointer}nav button{flex:1;padding:10px 4px}section{background:white;padding:18px;border-radius:16px;margin-bottom:12px}label,input,select{display:block;width:100%;margin:8px 0}small{color:#555}article{border-top:1px solid #ddd;padding:12px 0}p{overflow-wrap:anywhere}</style><main><header><small>🚕 PRESTEA, GHANA</small><h1>AB Ride</h1>Your town. Your ride.</header><section id="account"><h2>AB Ride account</h2><form id="authform"><label>Name (for registration)<input id="fullname" autocomplete="name"></label><label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="password" type="password" required minlength="6"></label><button type="submit" value="login">Sign in</button> <button type="submit" value="register">Create account</button></form><button id="logout" hidden>Sign out</button> <button id="retry" hidden>Save profile</button><p id="authstatus" role="status">Connecting to Firebase…</p></section><p><small>Account connection test • Ride, driver and admin screens remain local demos • No real dispatch</small></p><nav><button onclick="show('passenger')">Passenger</button><button onclick="show('driver')">Driver</button><button onclick="show('admin')">Admin</button></nav><section id="passenger"><h2>Book a taxi</h2><form id="booking"><label>Pickup landmark<input name="pickup" required placeholder="Prestea Market"></label><label>Destination<input name="destination" required placeholder="Hospital"></label><label>Payment<select name="payment"><option>Cash</option><option>Mobile Money (demo)</option></select></label><p>Example fare: GH₵15 (not a real quote)</p><button>Request ride</button></form><div id="myrides"></div></section><section id="driver" hidden><h2>Driver registration</h2><form id="register"><label>Demo driver name<input name="name" required></label><label>Demo vehicle number<input name="plate" required></label><button>Register driver</button></form><label>Choose demo driver<select id="driverchoice" onchange="render()"></select></label><div id="jobs"></div></section><section id="admin" hidden><h2>Owner dashboard</h2><p id="stats"></p><div id="approvals"></div><button onclick="if(confirm('Clear all demo data?')){drivers=[];rides=[];save();render()}">Reset demo</button></section></main><script>let drivers=JSON.parse(localStorage.getItem('prDrivers')||'[]'),rides=JSON.parse(localStorage.getItem('prRides')||'[]');const $=id=>document.getElementById(id);function save(){localStorage.setItem('prDrivers',JSON.stringify(drivers));localStorage.setItem('prRides',JSON.stringify(rides))}function show(id){['passenger','driver','admin'].forEach(x=>$(x).hidden=x!==id);render()}function item(parent,txt,action,label){let a=document.createElement('article'),p=document.createElement('p');p.textContent=txt;a.append(p);if(action){let b=document.createElement('button');b.textContent=label;b.onclick=action;a.append(b)}parent.append(a)}$('booking').onsubmit=e=>{e.preventDefault();rides.push({...Object.fromEntries(new FormData(e.target)),status:'Requested',driver:null});save();e.target.reset();render()};$('register').onsubmit=e=>{e.preventDefault();drivers.push({...Object.fromEntries(new FormData(e.target)),approved:false});save();e.target.reset();render()};function render(){let old=$('driverchoice').value;$('driverchoice').replaceChildren();drivers.forEach((d,i)=>{let o=document.createElement('option');o.value=i;o.textContent=d.name+(d.approved?' (approved)':' (pending)');$('driverchoice').append(o)});if(old!==''&&drivers[Number(old)])$('driverchoice').value=old;let idx=$('driverchoice').value===''?-1:Number($('driverchoice').value);['myrides','jobs','approvals'].forEach(x=>$(x).replaceChildren());drivers.forEach((d,i)=>item($('approvals'),d.name+' • '+d.plate+' • '+(d.approved?'Approved':'Pending'),d.approved?null:()=>{d.approved=true;save();render()},'Approve'));rides.forEach(r=>{let txt=r.pickup+' → '+r.destination+' • '+r.status+(r.driver!==null?' • '+drivers[r.driver].name:'');item($('myrides'),txt);if(drivers[idx]?.approved&&(r.status==='Requested'||(r.driver===idx&&r.status==='Accepted')))item($('jobs'),txt,()=>{if(r.status==='Requested'){r.driver=idx;r.status='Accepted'}else r.status='Completed';save();render()},r.status==='Requested'?'Accept ride':'Complete ride')});let n=rides.filter(r=>r.status==='Completed').length;$('stats').textContent=drivers.length+' drivers • '+rides.length+' bookings • '+n+' completed • GH₵'+(n*1.5).toFixed(2)+' example commission';if(!drivers[idx]?.approved)item($('jobs'),'Register and approve a demo driver first.')}render();</script><script type="module">
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AB Ride</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}
+main{max-width:520px;margin:auto;padding:20px}
+header{background:#ffcf24;padding:24px;border-radius:20px;margin-bottom:12px}
+h1{margin:0}
+nav{display:flex;gap:6px;margin:16px 0}
+button,input,select{font:inherit;padding:12px;border-radius:9px;border:1px solid #ccc}
+button{background:#ffcf24;color:#171717;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5}
+nav button{flex:1}
+section{background:white;padding:18px;border-radius:16px;margin-bottom:12px}
+label,input,select{display:block;width:100%;margin:8px 0}
+small{color:#555}
+article{border-top:1px solid #ddd;padding:12px 0}
+p{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+<small>🚕 PRESTEA, GHANA</small>
+<h1>AB Ride</h1>
+Your town. Your ride.
+</header>
+
+<section>
+<h2>AB Ride account</h2>
+<form id="authform">
+<label>Name (for registration)
+<input id="fullname" autocomplete="name">
+</label>
+<label>Email
+<input id="email" type="email" required autocomplete="email">
+</label>
+<label>Password
+<input id="password" type="password" required minlength="6">
+</label>
+<button type="submit" value="login">Sign in</button>
+<button type="submit" value="register">Create account</button>
+</form>
+<button id="reset">Forgot password?</button>
+<button id="logout" hidden>Sign out</button>
+<button id="retry" hidden>Save profile</button>
+<p id="authstatus">Connecting to Firebase...</p>
+</section>
+
+<p>AB Ride online booking and dispatch test.</p>
+
+<nav id="navigation" hidden>
+<button id="passengerTab">Passenger</button>
+<button id="driverTab">Driver</button>
+<button id="adminTab" hidden>Admin</button>
+</nav>
+
+<section id="passenger" hidden>
+<h2>Book a taxi</h2>
+<form id="booking">
+<label>Pickup landmark
+<input name="pickup" required maxlength="200" placeholder="Prestea Market">
+</label>
+<label>Destination
+<input name="destination" required maxlength="200" placeholder="Hospital">
+</label>
+<label>Payment
+<select name="payment"><option>Cash</option></select>
+</label>
+<p>Example fare: GH₵15 (not a real quote)</p>
+<button>Request ride</button>
+</form>
+<p id="bookingStatus"></p>
+<h3>My rides</h3>
+<div id="myrides"></div>
+</section>
+
+<section id="driver" hidden>
+<h2>AB Ride Driver Registration</h2>
+<form id="register" hidden>
+<label>Driver name
+<input name="name" required maxlength="100">
+</label>
+<label>Vehicle number
+<input name="plate" required maxlength="30">
+</label>
+<button>Register driver</button>
+</form>
+<p id="driverMessage"></p>
+<div id="dispatch" hidden>
+<h2>Driver Dispatch</h2>
+<h3>Available rides</h3>
+<div id="available"></div>
+<h3>My assigned rides</h3>
+<div id="assigned"></div>
+</div>
+</section>
+
+<section id="admin" hidden>
+<h2>AB Ride Admin Dashboard</h2>
+<p id="stats"></p>
+<h3>Manage drivers</h3>
+<div id="approvals"></div>
+<h3>All rides</h3>
+<div id="adminRides"></div>
+</section>
+</main>
+
+<script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,doc,getDoc,setDoc} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-const app=initializeApp({apiKey:'AIzaSyBeRFfwnN_bMK9Gx7YHrwN6Uo2RaGntGWk',authDomain:'ab-ride-caee6.firebaseapp.com',projectId:'ab-ride-caee6',storageBucket:'ab-ride-caee6.firebasestorage.app',messagingSenderId:'220267085373',appId:'1:220267085373:web:6f86ca4be32ceb0053f454'});
-const auth=getAuth(app),db=getFirestore(app),el=id=>document.getElementById(id),status=t=>el('authstatus').textContent=t;
+
+import {
+getAuth,
+createUserWithEmailAndPassword,
+signInWithEmailAndPassword,
+onAuthStateChanged,
+signOut,
+sendPasswordResetEmail
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+
+import {
+getFirestore,
+doc,
+getDoc,
+setDoc,
+updateDoc,
+collection,
+addDoc,
+query,
+where,
+onSnapshot,
+serverTimestamp
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+
+const app=initializeApp({
+apiKey:'AIzaSyBeRFfwnN_bMK9Gx7YHrwN6Uo2RaGntGWk',
+authDomain:'ab-ride-caee6.firebaseapp.com',
+projectId:'ab-ride-caee6',
+storageBucket:'ab-ride-caee6.firebasestorage.app',
+messagingSenderId:'220267085373',
+appId:'1:220267085373:web:6f86ca4be32ceb0053f454'
+});
+
+const auth=getAuth(app);
+const db=getFirestore(app);
+const adminUID='6eNzFt84BoWCp4E7mG1vEQOgQYb2';
+const el=id=>document.getElementById(id);
+const status=t=>el('authstatus').textContent=t;
+
+let stops=[];
+let dispatchStops=[];
+let generation=0;
 let busy=false;
-async function profile(user,name){const ref=doc(db,'users',user.uid);const snap=await getDoc(ref);if(!snap.exists()){if(!name){el('retry').hidden=false;status('Signed in. Save your name to finish your profile.');return;}await setDoc(ref,{name});}el('retry').hidden=true;status('Signed in. Firebase profile connected.');}
-onAuthStateChanged(auth,async user=>{el('authform').hidden=!!user;el('logout').hidden=!user;el('retry').hidden=true;if(!user){status('Sign in or create an account.');return;}if(busy)return;try{await profile(user,'');}catch(e){el('retry').hidden=false;status('Signed in, but profile could not load: '+e.code);}});
-el('authform').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const register=e.submitter?.value==='register',name=el('fullname').value.trim();try{if(register&&!name){status('Enter your name first.');return;}const result=await (register?createUserWithEmailAndPassword(auth,el('email').value,el('password').value):signInWithEmailAndPassword(auth,el('email').value,el('password').value));el('password').value='';await profile(result.user,name);}catch(e){status('Account or profile error: '+(e.code||e.message));if(auth.currentUser)el('retry').hidden=false;}finally{busy=false;}};
-el('retry').onclick=async()=>{const name=prompt('Enter your profile name');if(!name?.trim()||!auth.currentUser)return;try{await profile(auth.currentUser,name.trim());}catch(e){status('Profile error: '+e.code);}};
-el('logout').onclick=async()=>{try{await signOut(auth);}catch(e){status('Sign out failed: '+e.code);}};
-import {collection,addDoc,query,where,onSnapshot,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+let registrationName='';
+let driverCount=0;
+let rideCount=0;
+let completedCount=0;
 
-const bookingForm = el('booking');
-const rideList = el('myrides');
-let stopRides = null;
+function clearDispatch(){
+dispatchStops.forEach(stop=>stop());
+dispatchStops=[];
+el('available').replaceChildren();
+el('assigned').replaceChildren();
+el('dispatch').hidden=true;
+}
 
-const bookingStatus = document.createElement('p');
-bookingForm.after(bookingStatus);
+function clearSession(){
+stops.forEach(stop=>stop());
+stops=[];
+clearDispatch();
+['myrides','approvals','adminRides'].forEach(
+id=>el(id).replaceChildren());
+['passenger','driver','admin'].forEach(
+id=>el(id).hidden=true);
+el('register').hidden=true;
+el('navigation').hidden=true;
+el('adminTab').hidden=true;
+el('driverMessage').textContent='';
+el('bookingStatus').textContent='';
+el('stats').textContent='';
+el('booking').reset();
+el('register').reset();
+driverCount=0;
+rideCount=0;
+completedCount=0;
+}
 
-bookingForm.elements.payment.replaceChildren(new Option('Cash','Cash'));
+function show(id){
+const user=auth.currentUser;
+if(!user)return;
+if(id==='admin'&&user.uid!==adminUID)return;
+['passenger','driver','admin'].forEach(
+x=>el(x).hidden=x!==id);
+}
 
-render = function(){};
-rideList.replaceChildren();
+el('passengerTab').onclick=()=>show('passenger');
+el('driverTab').onclick=()=>show('driver');
+el('adminTab').onclick=()=>show('admin');
 
-document.querySelector('nav').hidden = true;
-document.querySelector('main > p').textContent = 'Online passenger booking test. Driver dispatch is not yet connected.';
+function item(parent,text){
+const box=document.createElement('article');
+const p=document.createElement('p');
+p.textContent=text;
+box.appendChild(p);
+parent.appendChild(box);
+return box;
+}
 
-onAuthStateChanged(auth,user=>{
-  if(stopRides) stopRides();
-  rideList.replaceChildren();
-  bookingForm.hidden = !user;
-  bookingStatus.textContent = user ? '' : 'Sign in to request a ride.';
-  if(!user) return;
-
-  const q = query(collection(db,'rides'),where('passengerId','==',user.uid));
-
-  stopRides = onSnapshot(q,snapshot=>{
-    rideList.replaceChildren();
-    snapshot.forEach(d=>{
-      const r = d.data();
-      const p = document.createElement('p');
-      p.textContent = r.pickup+' → '+r.destination+' • '+r.status;
-      rideList.appendChild(p);
-    });
-  },error=>{
-    bookingStatus.textContent = 'Booking history error: '+error.code;
-  });
-});
-
-bookingForm.onsubmit = async e=>{
-  e.preventDefault();
-  const user = auth.currentUser;
-  if(!user) return;
-
-  const data = new FormData(bookingForm);
-  const pickup = data.get('pickup').trim();
-  const destination = data.get('destination').trim();
-  if(!pickup || !destination) return;
-
-  const button = bookingForm.querySelector('button');
-  button.disabled = true;
-  bookingStatus.textContent = 'Sending ride request...';
-
-  try{
-    await addDoc(collection(db,'rides'),{
-      passengerId:user.uid,
-      pickup,
-      destination,
-      payment:'Cash',
-      status:'Requested',
-      createdAt:serverTimestamp()
-    });
-    bookingForm.reset();
-    bookingStatus.textContent = 'Ride request saved. Driver dispatch is not yet available.';
-  }catch(error){
-    bookingStatus.textContent = 'Booking failed: '+error.code;
-  }finally{
-    button.disabled = false;
-  }
+function action(box,label,work,uid){
+const button=document.createElement('button');
+button.textContent=label;
+button.onclick=async()=>{
+if(auth.currentUser?.uid!==uid)return;
+if(!confirm(label+'?'))return;
+button.disabled=true;
+try{await work();}
+catch(e){alert('Action failed: '+(e.code||e.message));}
+finally{button.disabled=false;}
 };
-const adminUID = '6eNzFt84BoWCp4E7mG1vEQOgQYb2';
-
-const adminPanel = document.createElement('section');
-adminPanel.hidden = true;
-adminPanel.style.padding = '20px';
-adminPanel.style.marginTop = '20px';
-adminPanel.style.border = '1px solid #ddd';
-
-const adminTitle = document.createElement('h2');
-adminTitle.textContent = 'AB Ride Admin Dashboard';
-
-const adminRides = document.createElement('div');
-
-adminPanel.append(adminTitle, adminRides);
-document.body.appendChild(adminPanel);
-
-let stopAdminRides = null;
-
-onAuthStateChanged(auth, user => {
-  if (stopAdminRides) {
-    stopAdminRides();
-    stopAdminRides = null;
-  }
-
-  adminPanel.hidden = true;
-  adminRides.replaceChildren();
-
-  if (!user || user.uid !== adminUID) return;
-
-  adminPanel.hidden = false;
-  adminRides.textContent = 'Loading rides...';
-
-  stopAdminRides = onSnapshot(
-    collection(db, 'rides'),
-    snapshot => {
-      adminRides.replaceChildren();
-
-      const total = document.createElement('h3');
-      total.textContent = 'Total rides: ' + snapshot.size;
-      adminRides.appendChild(total);
-
-      snapshot.forEach(ride => {
-        const data = ride.data();
-        const item = document.createElement('div');
-
-        item.style.padding = '15px';
-        item.style.marginBottom = '10px';
-        item.style.border = '1px solid #ccc';
-
-        const details = [
-          'Ride ID: ' + ride.id,
-          'Passenger: ' + data.passengerId,
-          'Pickup: ' + data.pickup,
-          'Destination: ' + data.destination,
-          'Payment: ' + data.payment,
-          'Status: ' + data.status
-        ];
-
-        details.forEach(detail => {
-          const p = document.createElement('p');
-          p.textContent = detail;
-          item.appendChild(p);
-        });
-const actions = [];
-
-    if (data.status === 'Requested') {    
-  actions.push(
-    ['Accept ride', 'Accepted', '#198754'],
-    ['Cancel ride', 'Cancelled', '#dc2626']
-  );
+box.appendChild(button);
 }
 
-if (data.status === 'Accepted') {
-  actions.push(
-    ['Complete ride', 'Completed', '#2563eb'],
-    ['Cancel ride', 'Cancelled', '#dc2626']
-  );
+function watch(q,success,error,list=stops){
+const current=generation;
+const stop=onSnapshot(q,snapshot=>{
+if(current===generation)success(snapshot);
+},err=>{
+if(current===generation)error(err);
+});
+list.push(stop);
 }
-  
-  
-  
 
+async function profile(user,name){
+const ref=doc(db,'users',user.uid);
+const snap=await getDoc(ref);
+if(auth.currentUser?.uid!==user.uid)return false;
+if(!snap.exists()){
+if(!name){
+el('retry').hidden=false;
+status('Signed in. Save your name to finish your profile.');
+return false;
+}
+await setDoc(ref,{name});
+}
+if(auth.currentUser?.uid!==user.uid)return false;
+el('retry').hidden=true;
+status('Signed in. Firebase profile connected.');
+return true;
+}
 
-actions.forEach(([label, status, color]) => {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = label;
-  btn.style.background = color;
-  btn.style.color = 'white';
-  btn.style.padding = '10px';
-  btn.style.margin = '5px';
-  btn.style.border = 'none';
-  btn.style.borderRadius = '8px';
-
-  btn.onclick = async () => {
-    if (!confirm(label + '?')) return;
-    btn.disabled = true;
-    try {
-      await setDoc(doc(db, 'rides', ride.id),
-        {status: status}, {merge: true});
-    } catch (error) {
-      alert('Update failed: ' + error.code);
-    } finally {
-      btn.disabled = false;
-    }
-  };
-
-  item.appendChild(btn);
-});
-        adminRides.appendChild(item);
-      });
-    },
-    error => {
-      adminRides.textContent =
-        'Dashboard error: ' + error.code;
-    }
-  );
-});
-  const driverPanel = el('driver');
-const driverForm = el('register');
-const driverMessage = document.createElement('p');
-
-driverPanel.querySelector('h2').textContent =
-  'AB Ride Driver Registration';
-
-el('driverchoice').closest('label').style.display = 'none';
-el('jobs').hidden = true;
-
-driverForm.after(driverMessage);
-driverPanel.hidden = true;
-
-let stopDriver = null;
-let stopDriverAdmin = null;
-
-const driverAdminList = document.createElement('div');
-adminPanel.appendChild(driverAdminList);
-
-onAuthStateChanged(auth, user => {
-  if (stopDriver) stopDriver();
-  if (stopDriverAdmin) stopDriverAdmin();
-
-  driverPanel.hidden = !user;
-  driverForm.hidden = true;
-  driverMessage.textContent = '';
-  driverAdminList.replaceChildren();
-
-  if (!user) return;
-
-  stopDriver = onSnapshot(
-    doc(db, 'drivers', user.uid),
-    snap => {
-      driverForm.hidden = snap.exists();
-
-      driverMessage.textContent = snap.exists()
-        ? (snap.data().approved
-          ? 'Driver approved'
-          : 'Waiting for admin approval')
-        : 'Register as an AB Ride driver.';
-    },
-    error => {
-      driverMessage.textContent = error.code;
-    }
-  );
-
-  if (user.uid !== adminUID) return;
-
-  stopDriverAdmin = onSnapshot(
-    collection(db, 'drivers'),
-    snapshot => {
-      driverAdminList.replaceChildren();
-
-      const heading = document.createElement('h2');
-      heading.textContent = 'Manage Drivers';
-      driverAdminList.appendChild(heading);
-
-      snapshot.forEach(driver => {
-        const data = driver.data();
-        const box = document.createElement('article');
-        const info = document.createElement('p');
-
-        info.textContent = data.name + ' - ' +
-          data.plate + ' - ' +
-          (data.approved ? 'Approved' : 'Pending');
-
-        const button = document.createElement('button');
-
-        button.textContent = data.approved
-          ? 'Revoke approval'
-          : 'Approve driver';
-
-        button.onclick = async () => {
-          if (!confirm(button.textContent + '?')) return;
-
-          button.disabled = true;
-
-          try {
-            await setDoc(
-              doc(db, 'drivers', driver.id),
-              {approved: !data.approved},
-              {merge: true}
-            );
-          } catch (error) {
-            alert(error.code);
-          } finally {
-            button.disabled = false;
-          }
-        };
-
-        box.append(info, button);
-        driverAdminList.appendChild(box);
-      });
-    },
-    error => {
-      driverAdminList.textContent = error.code;
-    }
-  );
-});
-
-driverForm.onsubmit = async e => {
-  e.preventDefault();
-
-  const user = auth.currentUser;
-  if (!user) return;
-
-  const data = new FormData(driverForm);
-  const name = data.get('name').trim();
-  const plate = data.get('plate').trim();
-
-  if (!name || !plate ||
-      name.length > 100 || plate.length > 30) {
-    driverMessage.textContent = 'Enter a valid name and vehicle number.';
-    return;
-  }
-
-  const button = driverForm.querySelector('button');
-  button.disabled = true;
-
-  try {
-    await setDoc(doc(db, 'drivers', user.uid), {
-      name,
-      plate,
-      approved: false,
-      createdAt: serverTimestamp()
-    });
-
-    driverForm.reset();
-  } catch (error) {
-    driverMessage.textContent = error.code;
-  } finally {
-    button.disabled = false;
-  }
+el('authform').onsubmit=async e=>{
+e.preventDefault();
+if(busy)return;
+busy=true;
+const register=e.submitter?.value==='register';
+const name=el('fullname').value.trim();
+try{
+if(register&&!name){
+status('Enter your name first.');
+return;
+}
+registrationName=name;
+const email=el('email').value.trim();
+const password=el('password').value;
+await (register
+?createUserWithEmailAndPassword(auth,email,password)
+:signInWithEmailAndPassword(auth,email,password));
+el('password').value='';
+}catch(e){
+status('Account error: '+(e.code||e.message));
+registrationName='';
+}finally{busy=false;}
 };
-const dispatchBox = document.createElement('div');
-driverPanel.appendChild(dispatchBox);
 
-let dispatchStops = [];
-let dispatchProfileStop = null;
+el('reset').onclick=async()=>{
+const email=el('email').value.trim();
+if(!email){
+status('Enter your email address first.');
+return;
+}
+try{
+await sendPasswordResetEmail(auth,email);
+status('If the account exists, check your email for a reset link.');
+}catch(e){
+status('Password reset error: '+e.code);
+}
+};
 
-function clearDispatch() {
-  dispatchStops.forEach(stop => stop());
-  dispatchStops = [];
-  dispatchBox.replaceChildren();
+el('logout').onclick=async()=>{
+try{await signOut(auth);}
+catch(e){status('Sign out failed: '+e.code);}
+};
+
+el('retry').onclick=async()=>{
+const user=auth.currentUser;
+if(!user)return;
+const name=prompt('Enter your profile name');
+if(!name?.trim())return;
+try{
+if(await profile(user,name.trim())){
+startSession(user);
+}
+}catch(e){status('Profile error: '+e.code);}
+};
+
+onAuthStateChanged(auth,async user=>{
+generation++;
+const current=generation;
+clearSession();
+el('authform').hidden=!!user;
+el('logout').hidden=!user;
+el('reset').hidden=!!user;
+el('retry').hidden=true;
+
+const name=registrationName;
+registrationName='';
+
+if(!user){
+status('Sign in or create an account.');
+return;
 }
 
-onAuthStateChanged(auth, user => {
-  clearDispatch();
-
-  if (dispatchProfileStop) {
-    dispatchProfileStop();
-    dispatchProfileStop = null;
-  }
-
-  if (!user) return;
-
-  dispatchProfileStop = onSnapshot(
-    doc(db, 'drivers', user.uid),
-    profile => {
-      clearDispatch();
-
-      if (!profile.exists() ||
-          profile.data().approved !== true) return;
-
-      const heading = document.createElement('h2');
-      heading.textContent = 'Driver Dispatch';
-      dispatchBox.appendChild(heading);
-
-      const available = document.createElement('div');
-      const assigned = document.createElement('div');
-
-      dispatchBox.append(available, assigned);
-
-      function watchRides(q, container, title, accepting) {
-        const stop = onSnapshot(q, snapshot => {
-          container.replaceChildren();
-
-          const h = document.createElement('h3');
-          h.textContent = title;
-          container.appendChild(h);
-
-          let count = 0;
-
-          snapshot.forEach(ride => {
-            const r = ride.data();
-
-            if (accepting &&
-                r.passengerId === user.uid) return;
-
-            if (accepting && r.driverId) return;
-
-            count++;
-
-            const box = document.createElement('article');
-            const info = document.createElement('p');
-
-            info.textContent = r.pickup + ' → ' +
-              r.destination + ' • ' + r.status;
-
-            box.appendChild(info);
-
-            if (accepting || r.status === 'Accepted') {
-              const button = document.createElement('button');
-
-              button.textContent = accepting
-                ? 'Accept ride'
-                : 'Complete ride';
-
-              button.onclick = async () => {
-                if (auth.currentUser?.uid !== user.uid) return;
-                if (!confirm(button.textContent + '?')) return;
-
-                button.disabled = true;
-
-                try {
-                  await setDoc(
-                    doc(db, 'rides', ride.id),
-                    accepting
-                      ? {
-                          status: 'Accepted',
-                          driverId: user.uid
-                        }
-                      : {status: 'Completed'},
-                    {merge: true}
-                  );
-                } catch (error) {
-                  alert('Ride update failed: ' + error.code);
-                } finally {
-                  button.disabled = false;
-                }
-              };
-
-              box.appendChild(button);
-            }
-
-            container.appendChild(box);
-          });
-
-          if (!count) {
-            const p = document.createElement('p');
-            p.textContent = 'No rides available.';
-            container.appendChild(p);
-          }
-        }, error => {
-          container.textContent = 'Dispatch error: ' + error.code;
-        });
-
-        dispatchStops.push(stop);
-      }
-
-      watchRides(
-        query(collection(db, 'rides'),
-          where('status', '==', 'Requested')),
-        available,
-        'Available rides',
-        true
-      );
-
-      watchRides(
-        query(collection(db, 'rides'),
-          where('driverId', '==', user.uid)),
-        assigned,
-        'My assigned rides',
-        false
-      );
-    },
-    error => {
-      clearDispatch();
-      dispatchBox.textContent = error.code;
-    }
-  );
+try{
+const ready=await profile(user,name);
+if(current!==generation||!ready)return;
+startSession(user);
+}catch(e){
+if(current!==generation)return;
+el('retry').hidden=false;
+status('Profile error: '+e.code);
+}
 });
 
-document.querySelector('main > p').textContent =
-  'AB Ride online booking and driver dispatch test.';
-</script></html>
+function startSession(user){
+generation++;
+clearSession();
+el('navigation').hidden=false;
+el('adminTab').hidden=user.uid!==adminUID;
+show('passenger');
+
+watch(
+query(collection(db,'rides'),
+where('passengerId','==',user.uid)),
+snapshot=>{
+const box=el('myrides');
+box.replaceChildren();
+snapshot.forEach(d=>{
+const r=d.data();
+item(box,r.pickup+' → '+r.destination+' • '+r.status);
+});
+if(snapshot.empty)box.textContent='No rides yet.';
+},
+e=>el('myrides').textContent='History error: '+e.code
+);
+
+watch(doc(db,'drivers',user.uid),snap=>{
+clearDispatch();
+el('register').hidden=snap.exists();
+
+if(!snap.exists()){
+el('driverMessage').textContent='Register as an AB Ride driver.';
+return;
+}
+
+const approved=snap.data().approved===true;
+el('driverMessage').textContent=approved
+?'Driver approved'
+:'Waiting for admin approval';
+
+if(approved)startDispatch(user);
+},e=>{
+clearDispatch();
+el('driverMessage').textContent='Driver error: '+e.code;
+});
+
+if(user.uid===adminUID)startAdmin(user);
+}
+
+el('booking').onsubmit=async e=>{
+e.preventDefault();
+const user=auth.currentUser;
+if(!user)return;
+const form=e.target;
+const data=new FormData(form);
+const pickup=data.get('pickup').trim();
+const destination=data.get('destination').trim();
+if(!pickup||!destination)return;
+const button=form.querySelector('button');
+button.disabled=true;
+el('bookingStatus').textContent='Sending ride request...';
+try{
+await addDoc(collection(db,'rides'),{
+passengerId:user.uid,
+pickup,
+destination,
+payment:'Cash',
+status:'Requested',
+createdAt:serverTimestamp()
+});
+if(auth.currentUser?.uid===user.uid){
+form.reset();
+el('bookingStatus').textContent='Ride requested. Waiting for a driver.';
+}
+}catch(e){
+el('bookingStatus').textContent='Booking failed: '+e.code;
+}finally{button.disabled=false;}
+};
+
+el('register').onsubmit=async e=>{
+e.preventDefault();
+const user=auth.currentUser;
+if(!user)return;
+const form=e.target;
+const data=new FormData(form);
+const name=data.get('name').trim();
+const plate=data.get('plate').trim();
+
+if(!name||!plate||name.length>100||plate.length>30){
+el('driverMessage').textContent='Enter valid driver details.';
+return;
+}
+
+const button=form.querySelector('button');
+button.disabled=true;
+try{
+await setDoc(doc(db,'drivers',user.uid),{
+name,
+plate,
+approved:false,
+createdAt:serverTimestamp()
+});
+form.reset();
+}catch(e){
+el('driverMessage').textContent='Registration failed: '+e.code;
+}finally{button.disabled=false;}
+};
+
+function startDispatch(user){
+el('dispatch').hidden=false;
+
+watch(
+query(collection(db,'rides'),
+where('status','==','Requested')),
+snapshot=>{
+const box=el('available');
+box.replaceChildren();
+let count=0;
+snapshot.forEach(d=>{
+const r=d.data();
+if(r.passengerId===user.uid||r.driverId)return;
+count++;
+const row=item(box,r.pickup+' → '+r.destination+' • '+r.status);
+action(row,'Accept ride',()=>updateDoc(
+doc(db,'rides',d.id),{
+status:'Accepted',
+driverId:user.uid
+}),user.uid);
+});
+if(!count)box.textContent='No rides available.';
+},
+e=>el('available').textContent='Dispatch error: '+e.code,
+dispatchStops
+);
+
+watch(
+query(collection(db,'rides'),
+where('driverId','==',user.uid)),
+snapshot=>{
+const box=el('assigned');
+box.replaceChildren();
+snapshot.forEach(d=>{
+const r=d.data();
+const row=item(box,r.pickup+' → '+r.destination+' • '+r.status);
+if(r.status==='Accepted'){
+action(row,'Complete ride',()=>updateDoc(
+doc(db,'rides',d.id),{
+status:'Completed'
+}),user.uid);
+}
+});
+if(snapshot.empty)box.textContent='No assigned rides.';
+},
+e=>el('assigned').textContent='Dispatch error: '+e.code,
+dispatchStops
+);
+}
+
+function updateStats(){
+el('stats').textContent=
+driverCount+' drivers • '+
+rideCount+' bookings • '+
+completedCount+' completed • GH₵'+
+(completedCount*1.5).toFixed(2)+
+' example commission (not actual earnings)';
+}
+
+function startAdmin(user){
+watch(collection(db,'drivers'),snapshot=>{
+driverCount=snapshot.size;
+updateStats();
+const box=el('approvals');
+box.replaceChildren();
+snapshot.forEach(d=>{
+const r=d.data();
+const row=item(box,r.name+' • '+r.plate+' • '+
+(r.approved?'Approved':'Pending'));
+action(row,r.approved?'Revoke approval':'Approve driver',
+()=>updateDoc(doc(db,'drivers',d.id),{
+approved:!r.approved
+}),user.uid);
+});
+if(snapshot.empty)box.textContent='No registered drivers.';
+},e=>el('approvals').textContent='Driver list error: '+e.code);
+
+watch(collection(db,'rides'),snapshot=>{
+rideCount=snapshot.size;
+completedCount=snapshot.docs.filter(
+d=>d.data().status==='Completed').length;
+updateStats();
+const box=el('adminRides');
+box.replaceChildren();
+
+snapshot.forEach(d=>{
+const r=d.data();
+const row=item(box,
+'Ride: '+d.id+' • '+
+r.pickup+' → '+r.destination+' • '+
+r.payment+' • '+r.status);
+
+const details=document.createElement('p');
+details.textContent='Passenger: '+r.passengerId+
+' | Driver: '+(r.driverId||'Not assigned');
+row.appendChild(details);
+
+if(r.status==='Requested'||r.status==='Accepted'){
+action(row,'Cancel ride',()=>updateDoc(
+doc(db,'rides',d.id),{
+status:'Cancelled'
+}),user.uid);
+}
+
+if(r.status==='Accepted'&&r.driverId){
+action(row,'Complete ride',()=>updateDoc(
+doc(db,'rides',d.id),{
+status:'Completed'
+}),user.uid);
+}
+});
+if(snapshot.empty)box.textContent='No rides yet.';
+},e=>el('adminRides').textContent='Dashboard error: '+e.code);
+}
+</script>
+</body>
+</html>
