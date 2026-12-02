@@ -332,4 +332,145 @@ driverForm.onsubmit = async e => {
     button.disabled = false;
   }
 };
+const dispatchBox = document.createElement('div');
+driverPanel.appendChild(dispatchBox);
+
+let dispatchStops = [];
+let dispatchProfileStop = null;
+
+function clearDispatch() {
+  dispatchStops.forEach(stop => stop());
+  dispatchStops = [];
+  dispatchBox.replaceChildren();
+}
+
+onAuthStateChanged(auth, user => {
+  clearDispatch();
+
+  if (dispatchProfileStop) {
+    dispatchProfileStop();
+    dispatchProfileStop = null;
+  }
+
+  if (!user) return;
+
+  dispatchProfileStop = onSnapshot(
+    doc(db, 'drivers', user.uid),
+    profile => {
+      clearDispatch();
+
+      if (!profile.exists() ||
+          profile.data().approved !== true) return;
+
+      const heading = document.createElement('h2');
+      heading.textContent = 'Driver Dispatch';
+      dispatchBox.appendChild(heading);
+
+      const available = document.createElement('div');
+      const assigned = document.createElement('div');
+
+      dispatchBox.append(available, assigned);
+
+      function watchRides(q, container, title, accepting) {
+        const stop = onSnapshot(q, snapshot => {
+          container.replaceChildren();
+
+          const h = document.createElement('h3');
+          h.textContent = title;
+          container.appendChild(h);
+
+          let count = 0;
+
+          snapshot.forEach(ride => {
+            const r = ride.data();
+
+            if (accepting &&
+                r.passengerId === user.uid) return;
+
+            if (accepting && r.driverId) return;
+
+            count++;
+
+            const box = document.createElement('article');
+            const info = document.createElement('p');
+
+            info.textContent = r.pickup + ' → ' +
+              r.destination + ' • ' + r.status;
+
+            box.appendChild(info);
+
+            if (accepting || r.status === 'Accepted') {
+              const button = document.createElement('button');
+
+              button.textContent = accepting
+                ? 'Accept ride'
+                : 'Complete ride';
+
+              button.onclick = async () => {
+                if (auth.currentUser?.uid !== user.uid) return;
+                if (!confirm(button.textContent + '?')) return;
+
+                button.disabled = true;
+
+                try {
+                  await setDoc(
+                    doc(db, 'rides', ride.id),
+                    accepting
+                      ? {
+                          status: 'Accepted',
+                          driverId: user.uid
+                        }
+                      : {status: 'Completed'},
+                    {merge: true}
+                  );
+                } catch (error) {
+                  alert('Ride update failed: ' + error.code);
+                } finally {
+                  button.disabled = false;
+                }
+              };
+
+              box.appendChild(button);
+            }
+
+            container.appendChild(box);
+          });
+
+          if (!count) {
+            const p = document.createElement('p');
+            p.textContent = 'No rides available.';
+            container.appendChild(p);
+          }
+        }, error => {
+          container.textContent = 'Dispatch error: ' + error.code;
+        });
+
+        dispatchStops.push(stop);
+      }
+
+      watchRides(
+        query(collection(db, 'rides'),
+          where('status', '==', 'Requested')),
+        available,
+        'Available rides',
+        true
+      );
+
+      watchRides(
+        query(collection(db, 'rides'),
+          where('driverId', '==', user.uid)),
+        assigned,
+        'My assigned rides',
+        false
+      );
+    },
+    error => {
+      clearDispatch();
+      dispatchBox.textContent = error.code;
+    }
+  );
+});
+
+document.querySelector('main > p').textContent =
+  'AB Ride online booking and driver dispatch test.';
 </script></html>
