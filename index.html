@@ -145,14 +145,14 @@ onAuthStateChanged(auth, user => {
         });
 const actions = [];
 
-if (ride.status === 'Requested') {
+    if (data.status === 'Requested') {    
   actions.push(
     ['Accept ride', 'Accepted', '#198754'],
     ['Cancel ride', 'Cancelled', '#dc2626']
   );
 }
 
-if (ride.status === 'Accepted') {
+if (data.status === 'Accepted') {
   actions.push(
     ['Complete ride', 'Completed', '#2563eb'],
     ['Cancel ride', 'Cancelled', '#dc2626']
