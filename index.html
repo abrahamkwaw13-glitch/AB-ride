@@ -10,4 +10,74 @@ onAuthStateChanged(auth,async user=>{el('authform').hidden=!!user;el('logout').h
 el('authform').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const register=e.submitter?.value==='register',name=el('fullname').value.trim();try{if(register&&!name){status('Enter your name first.');return;}const result=await (register?createUserWithEmailAndPassword(auth,el('email').value,el('password').value):signInWithEmailAndPassword(auth,el('email').value,el('password').value));el('password').value='';await profile(result.user,name);}catch(e){status('Account or profile error: '+(e.code||e.message));if(auth.currentUser)el('retry').hidden=false;}finally{busy=false;}};
 el('retry').onclick=async()=>{const name=prompt('Enter your profile name');if(!name?.trim()||!auth.currentUser)return;try{await profile(auth.currentUser,name.trim());}catch(e){status('Profile error: '+e.code);}};
 el('logout').onclick=async()=>{try{await signOut(auth);}catch(e){status('Sign out failed: '+e.code);}};
+import {collection,addDoc,query,where,onSnapshot,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+
+const bookingForm = el('booking');
+const rideList = el('myrides');
+let stopRides = null;
+
+const bookingStatus = document.createElement('p');
+bookingForm.after(bookingStatus);
+
+bookingForm.elements.payment.replaceChildren(new Option('Cash','Cash'));
+
+render = function(){};
+rideList.replaceChildren();
+
+document.querySelector('nav').hidden = true;
+document.querySelector('main > p').textContent = 'Online passenger booking test. Driver dispatch is not yet connected.';
+
+onAuthStateChanged(auth,user=>{
+  if(stopRides) stopRides();
+  rideList.replaceChildren();
+  bookingForm.hidden = !user;
+  bookingStatus.textContent = user ? '' : 'Sign in to request a ride.';
+  if(!user) return;
+
+  const q = query(collection(db,'rides'),where('passengerId','==',user.uid));
+
+  stopRides = onSnapshot(q,snapshot=>{
+    rideList.replaceChildren();
+    snapshot.forEach(d=>{
+      const r = d.data();
+      const p = document.createElement('p');
+      p.textContent = r.pickup+' → '+r.destination+' • '+r.status;
+      rideList.appendChild(p);
+    });
+  },error=>{
+    bookingStatus.textContent = 'Booking history error: '+error.code;
+  });
+});
+
+bookingForm.onsubmit = async e=>{
+  e.preventDefault();
+  const user = auth.currentUser;
+  if(!user) return;
+
+  const data = new FormData(bookingForm);
+  const pickup = data.get('pickup').trim();
+  const destination = data.get('destination').trim();
+  if(!pickup || !destination) return;
+
+  const button = bookingForm.querySelector('button');
+  button.disabled = true;
+  bookingStatus.textContent = 'Sending ride request...';
+
+  try{
+    await addDoc(collection(db,'rides'),{
+      passengerId:user.uid,
+      pickup,
+      destination,
+      payment:'Cash',
+      status:'Requested',
+      createdAt:serverTimestamp()
+    });
+    bookingForm.reset();
+    bookingStatus.textContent = 'Ride request saved. Driver dispatch is not yet available.';
+  }catch(error){
+    bookingStatus.textContent = 'Booking failed: '+error.code;
+  }finally{
+    button.disabled = false;
+  }
+};
 </script></html>
