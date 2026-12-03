@@ -2385,6 +2385,488 @@ el('abOpenMap').textContent =
 
 // END AB RIDE EASY DESTINATION SEARCH
 
+// AB RIDE DRIVER ONLINE AND OFFLINE
+
+const abAvailabilityPanel =
+  document.createElement('div');
+
+abAvailabilityPanel.style.cssText =
+  'background:#eef8ee;padding:16px;' +
+  'border-radius:12px;margin:12px 0;';
+
+abAvailabilityPanel.innerHTML = `
+<h3>🚕 Driver availability</h3>
+
+<p id="abOnlineStatus" role="status">
+⚫ You are offline
+</p>
+
+<button type="button" id="abGoOnline"
+style="background:#16803c;color:white;
+width:100%;margin:6px 0">
+🟢 Go online
+</button>
+
+<button type="button" id="abGoOffline"
+style="width:100%;margin:6px 0" disabled>
+Go offline
+</button>
+
+<p id="abDriverGPS"></p>
+
+<small>
+Keep AB Ride open on the driver screen
+while waiting for bookings.
+Your location is shared securely with
+AB Ride for nearby driver matching.
+</small>
+`;
+
+el('dispatch').prepend(abAvailabilityPanel);
+
+let abAvailableUID = null;
+let abAvailableWatch = null;
+let abAvailableTimer = null;
+let abAvailablePosition = null;
+let abAvailableVersion = 0;
+let abAvailableLastWrite = 0;
+let abAvailableBusy = false;
+let abAvailabilityReady = false;
+let abDriverHasRide = false;
+let abAvailabilityQueue = Promise.resolve();
+
+function abQueueAvailability(work){
+
+  const next =
+    abAvailabilityQueue.then(work,work);
+
+  abAvailabilityQueue =
+    next.catch(()=>{});
+
+  return next;
+}
+
+function abCanGoOnline(){
+
+  return !!auth.currentUser &&
+    abAvailabilityReady &&
+    !abDriverHasRide &&
+    !el('dispatch').hidden &&
+    !el('driver').hidden &&
+    !document.hidden;
+}
+
+function abRefreshOnlineButtons(){
+
+  el('abGoOnline').disabled =
+    !abCanGoOnline() ||
+    !!abAvailableUID ||
+    abAvailableBusy;
+
+  el('abGoOffline').disabled =
+    !abAvailableUID;
+}
+
+function abStopAvailability(
+  message = '⚫ You are offline'
+){
+
+  abAvailableVersion++;
+
+  const uid = abAvailableUID;
+
+  abAvailableUID = null;
+  abAvailablePosition = null;
+
+  if(abAvailableWatch !== null){
+
+    navigator.geolocation.clearWatch(
+      abAvailableWatch
+    );
+
+    abAvailableWatch = null;
+  }
+
+  if(abAvailableTimer !== null){
+
+    clearInterval(abAvailableTimer);
+
+    abAvailableTimer = null;
+  }
+
+  el('abOnlineStatus').textContent =
+    message;
+
+  el('abDriverGPS').textContent = '';
+
+  if(!uid){
+
+    abRefreshOnlineButtons();
+
+    return Promise.resolve();
+  }
+
+  abAvailableBusy = true;
+
+  abRefreshOnlineButtons();
+
+  return abQueueAvailability(async()=>{
+
+    try{
+
+      if(auth.currentUser?.uid !== uid){
+
+        throw new Error('Session ended');
+      }
+
+      await deleteDoc(
+        doc(db,'driverAvailability',uid)
+      );
+
+    }catch(error){
+
+      if(auth.currentUser?.uid === uid){
+
+        el('abOnlineStatus').textContent =
+          'Location sharing stopped locally. ' +
+          'Server removal could not be confirmed.';
+      }
+
+    }finally{
+
+      abAvailableBusy = false;
+
+      abRefreshOnlineButtons();
+    }
+  });
+}
+
+async function abPublishAvailability(){
+
+  const uid = abAvailableUID;
+  const version = abAvailableVersion;
+  const position = abAvailablePosition;
+
+  if(!uid || !position ||
+     abAvailableBusy)return;
+
+  if(!abCanGoOnline()){
+
+    abStopAvailability();
+
+    return;
+  }
+
+  if(Date.now()-position.timestamp > 30000){
+
+    abStopAvailability(
+      '⚫ Offline. GPS location expired.'
+    );
+
+    return;
+  }
+
+  if(Date.now()-abAvailableLastWrite < 15000)
+    return;
+
+  abAvailableLastWrite = Date.now();
+  abAvailableBusy = true;
+
+  try{
+
+    await abQueueAvailability(async()=>{
+
+      if(version !== abAvailableVersion ||
+         auth.currentUser?.uid !== uid ||
+         !abCanGoOnline())return;
+
+      const c = position.coords;
+
+      await setDoc(
+        doc(db,'driverAvailability',uid),
+        {
+          online:true,
+          latitude:c.latitude,
+          longitude:c.longitude,
+          accuracy:c.accuracy,
+          updatedAt:serverTimestamp()
+        }
+      );
+    });
+
+    if(version !== abAvailableVersion)return;
+
+    el('abOnlineStatus').textContent =
+      '🟢 Online — available for rides';
+
+    el('abDriverGPS').textContent =
+      'GPS accuracy: approximately ' +
+      Math.round(position.coords.accuracy) +
+      ' metres.';
+
+  }catch(error){
+
+    if(version === abAvailableVersion){
+
+      abStopAvailability(
+        'Availability error: ' +
+        (error.code || error.message)
+      );
+    }
+
+  }finally{
+
+    if(version === abAvailableVersion){
+
+      abAvailableBusy = false;
+
+      abRefreshOnlineButtons();
+    }
+  }
+}
+
+el('abGoOnline').onclick = ()=>{
+
+  if(!abCanGoOnline() ||
+     abAvailableUID ||
+     abAvailableBusy)return;
+
+  if(!navigator.geolocation){
+
+    el('abOnlineStatus').textContent =
+      'GPS is unavailable on this device.';
+
+    return;
+  }
+
+  if(!confirm(
+    'Go online and share your GPS location ' +
+    'with AB Ride while available for bookings?'
+  ))return;
+
+  abAvailableUID = auth.currentUser.uid;
+
+  const version = ++abAvailableVersion;
+
+  abAvailableLastWrite = 0;
+  abAvailablePosition = null;
+
+  el('abOnlineStatus').textContent =
+    'Finding your driver location...';
+
+  abRefreshOnlineButtons();
+
+  abAvailableWatch =
+    navigator.geolocation.watchPosition(
+
+      position=>{
+
+        if(version !== abAvailableVersion)
+          return;
+
+        abAvailablePosition = position;
+
+        abPublishAvailability();
+      },
+
+      error=>{
+
+        if(version !== abAvailableVersion)
+          return;
+
+        abStopAvailability(
+          '⚫ Offline. Check GPS permissions.'
+        );
+      },
+
+      {
+        enableHighAccuracy:true,
+        maximumAge:0,
+        timeout:20000
+      }
+    );
+
+  abAvailableTimer = setInterval(()=>{
+
+    if(version !== abAvailableVersion)
+      return;
+
+    if(!abCanGoOnline()){
+
+      abStopAvailability();
+
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+
+      position=>{
+
+        if(version !== abAvailableVersion)
+          return;
+
+        abAvailablePosition = position;
+
+        abPublishAvailability();
+      },
+
+      error=>{
+
+        if(version !== abAvailableVersion)
+          return;
+
+        abStopAvailability(
+          '⚫ Offline. GPS unavailable.'
+        );
+      },
+
+      {
+        enableHighAccuracy:true,
+        maximumAge:0,
+        timeout:10000
+      }
+    );
+
+  },20000);
+};
+
+el('abGoOffline').onclick = ()=>{
+
+  abStopAvailability();
+};
+
+const abAvailabilityPreviousDispatch =
+  startDispatch;
+
+startDispatch = function(user){
+
+  abAvailabilityReady = false;
+  abDriverHasRide = false;
+
+  abAvailabilityPreviousDispatch(user);
+
+  abRefreshOnlineButtons();
+
+  watch(
+
+    query(
+      collection(db,'rides'),
+      where('driverId','==',user.uid)
+    ),
+
+    snapshot=>{
+
+      abAvailabilityReady =
+        !snapshot.metadata.fromCache;
+
+      abDriverHasRide =
+        snapshot.docs.some(
+          d=>d.data().status === 'Accepted'
+        );
+
+      if(abDriverHasRide){
+
+        abStopAvailability(
+          '⚫ Busy — you have an active ride.'
+        );
+
+      }else if(!abAvailabilityReady){
+
+        abStopAvailability(
+          '⚫ Waiting for server connection.'
+        );
+
+      }else if(!abAvailableUID){
+
+        el('abOnlineStatus').textContent =
+          '⚫ You are offline';
+      }
+
+      abRefreshOnlineButtons();
+    },
+
+    error=>{
+
+      abAvailabilityReady = false;
+
+      abStopAvailability(
+        'Unable to check driver availability.'
+      );
+    },
+
+    dispatchStops
+  );
+};
+
+const abAvailabilityPreviousClear =
+  clearDispatch;
+
+clearDispatch = function(){
+
+  abAvailabilityReady = false;
+  abDriverHasRide = false;
+
+  abStopAvailability();
+
+  abAvailabilityPreviousClear();
+
+  abRefreshOnlineButtons();
+};
+
+el('driverTab').addEventListener(
+  'click',abRefreshOnlineButtons
+);
+
+el('passengerTab').addEventListener(
+  'click',()=>abStopAvailability()
+);
+
+el('adminTab').addEventListener(
+  'click',()=>abStopAvailability()
+);
+
+document.addEventListener(
+  'visibilitychange',()=>{
+
+    if(document.hidden){
+
+      abStopAvailability();
+
+    }else{
+
+      abRefreshOnlineButtons();
+    }
+  }
+);
+
+const abAvailabilityPreviousLogout =
+  el('logout').onclick;
+
+el('logout').onclick = async()=>{
+
+  el('logout').disabled = true;
+
+  try{
+
+    await Promise.race([
+      abStopAvailability(),
+      new Promise(resolve=>
+        setTimeout(resolve,3000)
+      )
+    ]);
+
+    await abAvailabilityPreviousLogout();
+
+  }finally{
+
+    el('logout').disabled = false;
+  }
+};
+
+abRefreshOnlineButtons();
+
+// END AB RIDE DRIVER ONLINE AND OFFLINE
+
 </script>
 </body>
 </html>
