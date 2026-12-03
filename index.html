@@ -1906,6 +1906,76 @@ el('passengerTab').addEventListener('click',()=>{
 
 // END AB RIDE AUTOMATIC ROUTE AND FARE
 
+// AB RIDE AUTOMATIC GPS PICKUP
+
+let abAutoGPSAttempted = false;
+
+function abAutoPickup(){
+
+  if(!auth.currentUser ||
+     el('passenger').hidden ||
+     abAutoGPSAttempted ||
+     pickupGPS ||
+     el('gpsButton').disabled)return;
+
+  abAutoGPSAttempted = true;
+
+  el('gpsButton').click();
+}
+
+const abAutoPreviousSession = startSession;
+
+startSession = function(user){
+
+  abAutoGPSAttempted = false;
+
+  abAutoPreviousSession(user);
+
+  setTimeout(abAutoPickup, 800);
+};
+
+el('passengerTab').addEventListener(
+  'click', abAutoPickup
+);
+
+const abGPSObserver = new MutationObserver(()=>{
+
+  if(!pickupGPS ||
+     !auth.currentUser ||
+     el('passenger').hidden)return;
+
+  const pickupInput = gpsForm.elements.pickup;
+
+  if(!pickupInput.value.trim()){
+
+    pickupInput.value = 'Current GPS location';
+  }
+
+});
+
+abGPSObserver.observe(
+  el('gpsMessage'),
+  {
+    childList:true,
+    characterData:true,
+    subtree:true
+  }
+);
+
+gpsForm.elements.pickup.addEventListener(
+  'input',()=>{
+
+    if(pickupGPS){
+      clearGPS();
+      abClearRoute();
+    }
+
+  }
+);
+
+// END AB RIDE AUTOMATIC GPS PICKUP
+
+
 </script>
 </body>
 </html>
