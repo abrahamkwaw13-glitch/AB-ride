@@ -831,7 +831,141 @@ action = function(box,label,work,uid){
 };
 
 // END AB RIDE GPS UPGRADE
+// AB RIDE DRIVER GPS NAVIGATION
 
+const previousItem = item;
+
+item = function(parent,text){
+
+  const row = previousItem(parent,text);
+
+  if(parent.id==='assigned'){
+    row.dataset.rideText = text;
+  }
+
+  return row;
+};
+
+const previousDispatch = startDispatch;
+
+startDispatch = function(user){
+
+  previousDispatch(user);
+
+  watch(
+    query(collection(db,'rides'),
+    where('driverId','==',user.uid)),
+    snapshot=>{
+
+      snapshot.forEach(d=>{
+
+        const r = d.data();
+
+        if(r.status!=='Accepted')return;
+
+        const text = r.pickup+' → '+
+        r.destination+' • '+r.status;
+
+        const rows = Array.from(
+          el('assigned').children
+        ).filter(row=>
+          row.dataset.rideText===text
+        );
+
+        if(rows.length!==1)return;
+
+        const row = rows[0];
+
+        if(row.querySelector('.gpsNavigation'))return;
+
+        const panel = document.createElement('div');
+        panel.className = 'gpsNavigation';
+        panel.style.marginTop = '12px';
+
+        const button = document.createElement('button');
+
+        button.textContent = '📍 Navigate to pickup';
+        button.style.width = '100%';
+
+        const message = document.createElement('p');
+
+        panel.append(button,message);
+        row.appendChild(panel);
+
+        button.onclick = async()=>{
+
+          if(auth.currentUser?.uid!==user.uid)return;
+
+          button.disabled = true;
+          message.textContent = 'Finding pickup location...';
+
+          try{
+
+            const ride = await getDoc(
+              doc(db,'rides',d.id)
+            );
+
+            if(!ride.exists() ||
+            ride.data().driverId!==user.uid ||
+            ride.data().status!=='Accepted'){
+              message.textContent = 'Ride is no longer active.';
+              return;
+            }
+
+            const location = await getDoc(
+              doc(db,'rideLocations',d.id)
+            );
+
+            if(auth.currentUser?.uid!==user.uid ||
+            !row.isConnected)return;
+
+            if(!location.exists()){
+              message.textContent =
+              'No GPS saved. Use the pickup landmark.';
+              return;
+            }
+
+            const g = location.data();
+
+            if(!Number.isFinite(g.latitude) ||
+            !Number.isFinite(g.longitude) ||
+            Math.abs(g.latitude)>90 ||
+            Math.abs(g.longitude)>180){
+              message.textContent = 'Invalid GPS location.';
+              return;
+            }
+
+            const link = document.createElement('a');
+
+            link.href =
+            'https://www.google.com/maps/dir/?api=1&destination='+
+            encodeURIComponent(g.latitude+','+g.longitude)+
+            '&travelmode=driving';
+
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+
+            link.textContent = 'Open Google Maps directions';
+
+            message.replaceChildren(link);
+
+          }catch(error){
+
+            message.textContent =
+            'GPS unavailable: '+(error.code||error.message);
+
+          }finally{
+            button.disabled = false;
+          }
+        };
+      });
+    },
+    error=>console.warn('GPS navigation:',error.code),
+    dispatchStops
+  );
+};
+
+// END DRIVER GPS NAVIGATION
 
 </script>
 </body>
