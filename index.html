@@ -1537,7 +1537,374 @@ fareForm.addEventListener('reset',()=>{
 });
 
 // END AB RIDE FARE CALCULATOR
+// AB RIDE AUTOMATIC ROUTE AND FARE
 
+const routePanel = document.createElement('div');
+
+routePanel.style.cssText =
+  'background:#eef7ff;padding:14px;' +
+  'border-radius:12px;margin:12px 0;';
+
+routePanel.innerHTML = `
+<h3>🗺️ Automatic journey distance</h3>
+
+<button type="button" id="abOpenMap">
+Select locations on map
+</button>
+
+<div id="abRouteControls" hidden>
+
+<p>Select your pickup and destination.</p>
+
+<select id="abPointType">
+<option value="pickup">Select pickup</option>
+<option value="destination">Select destination</option>
+</select>
+
+<button type="button" id="abUseGPS">
+Use saved pickup GPS
+</button>
+
+<div id="abRouteMap"
+style="height:320px;margin:12px 0;border-radius:10px">
+</div>
+
+<button type="button" id="abCalculateRoute">
+Calculate distance and fare
+</button>
+
+<button type="button" id="abResetRoute">
+Clear locations
+</button>
+
+<p id="abRouteMessage" role="status">
+Choose your pickup and destination.
+</p>
+
+<small>
+Testing service only. Calculating a route
+shares the selected coordinates with an
+external routing provider.
+</small>
+
+</div>
+`;
+
+farePanel.before(routePanel);
+
+let abRouteMap = null;
+let abPickup = null;
+let abDestination = null;
+let abPickupMarker = null;
+let abDestinationMarker = null;
+let abRouteLine = null;
+let abRouteVersion = 0;
+let abRouteController = null;
+
+function abInvalidateRoute(){
+
+  abRouteVersion++;
+
+  if(abRouteController){
+    abRouteController.abort();
+    abRouteController = null;
+  }
+
+  if(abRouteLine){
+    abRouteLine.remove();
+    abRouteLine = null;
+  }
+
+  el('abCalculateRoute').disabled = false;
+  el('fareDistance').value = '';
+  calculateABFare();
+}
+
+function abSetPoint(type,point){
+
+  abInvalidateRoute();
+
+  if(type === 'pickup'){
+
+    abPickup = point;
+
+    if(abPickupMarker){
+      abPickupMarker.remove();
+    }
+
+    abPickupMarker = L.marker(point)
+      .addTo(abRouteMap)
+      .bindPopup('Pickup');
+
+    el('abPointType').value = 'destination';
+
+  }else{
+
+    abDestination = point;
+
+    if(abDestinationMarker){
+      abDestinationMarker.remove();
+    }
+
+    abDestinationMarker = L.marker(point)
+      .addTo(abRouteMap)
+      .bindPopup('Destination');
+  }
+
+  el('abRouteMessage').textContent =
+    abPickup && abDestination
+    ? 'Locations selected. Calculate your fare.'
+    : 'Select the remaining location.';
+}
+
+el('abOpenMap').onclick = async()=>{
+
+  const session = generation;
+
+  el('abOpenMap').disabled = true;
+  el('abRouteControls').hidden = false;
+
+  try{
+
+    const L = await loadGPSMap();
+
+    if(session !== generation)return;
+
+    if(!abRouteMap){
+
+      abRouteMap = L.map('abRouteMap')
+        .setView([5.433,-2.143],14);
+
+      L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {
+          maxZoom:19,
+          attribution:'&copy; OpenStreetMap contributors'
+        }
+      ).addTo(abRouteMap);
+
+      abRouteMap.on('click',e=>{
+
+        if(!auth.currentUser)return;
+
+        abSetPoint(
+          el('abPointType').value,
+          [e.latlng.lat,e.latlng.lng]
+        );
+      });
+    }
+
+    setTimeout(()=>{
+      if(abRouteMap)abRouteMap.invalidateSize();
+    },200);
+
+  }catch(error){
+
+    el('abRouteMessage').textContent =
+      'Map unavailable. Enter distance manually.';
+
+  }finally{
+
+    el('abOpenMap').disabled = false;
+  }
+};
+
+el('abUseGPS').onclick = ()=>{
+
+  if(!pickupGPS || !abRouteMap){
+
+    el('abRouteMessage').textContent =
+      'First use your current location above.';
+
+    return;
+  }
+
+  const point = [
+    pickupGPS.latitude,
+    pickupGPS.longitude
+  ];
+
+  abSetPoint('pickup',point);
+
+  abRouteMap.setView(point,16);
+};
+
+el('abCalculateRoute').onclick = async()=>{
+
+  if(!abPickup || !abDestination){
+
+    el('abRouteMessage').textContent =
+      'Select both pickup and destination.';
+
+    return;
+  }
+
+  if(!confirm(
+    'Send selected coordinates to the routing service to calculate your journey?'
+  ))return;
+
+  abInvalidateRoute();
+
+  const version = abRouteVersion;
+  const session = generation;
+
+  const controller = new AbortController();
+  abRouteController = controller;
+
+  el('abCalculateRoute').disabled = true;
+
+  el('abRouteMessage').textContent =
+    'Calculating road distance...';
+
+  const coordinates =
+    abPickup[1]+','+abPickup[0]+';'+
+    abDestination[1]+','+abDestination[0];
+
+  const url =
+    'https://router.project-osrm.org/route/v1/driving/'+
+    coordinates+
+    '?overview=full&geometries=geojson';
+
+  const timeout = setTimeout(
+    ()=>controller.abort(),15000
+  );
+
+  try{
+
+    const response = await fetch(url,{
+      signal:controller.signal
+    });
+
+    if(!response.ok){
+      throw new Error('Routing unavailable');
+    }
+
+    const result = await response.json();
+
+    if(version !== abRouteVersion ||
+       session !== generation)return;
+
+    if(result.code !== 'Ok' ||
+       !result.routes?.length){
+
+      throw new Error('No road route found');
+    }
+
+    const route = result.routes[0];
+
+    const distance = route.distance / 1000;
+
+    const minutes = Math.max(
+      1,Math.round(route.duration / 60)
+    );
+
+    if(!Number.isFinite(distance) ||
+       distance <= 0 || distance > 500){
+
+      throw new Error('Invalid journey distance');
+    }
+
+    el('fareDistance').value =
+      Math.max(0.1,distance).toFixed(1);
+
+    calculateABFare();
+
+    abRouteLine = L.geoJSON(route.geometry,{
+      style:{
+        color:'#2563eb',
+        weight:5
+      }
+    }).addTo(abRouteMap);
+
+    abRouteMap.fitBounds(
+      abRouteLine.getBounds(),
+      {padding:[20,20]}
+    );
+
+    el('abRouteMessage').textContent =
+      'Road distance: '+distance.toFixed(1)+
+      ' km | Estimated journey: '+
+      minutes+' minutes. Test estimate only.';
+
+  }catch(error){
+
+    if(version === abRouteVersion &&
+       session === generation){
+
+      el('abRouteMessage').textContent =
+        'Route unavailable. Please enter distance manually.';
+    }
+
+  }finally{
+
+    clearTimeout(timeout);
+
+    if(version === abRouteVersion){
+
+      abRouteController = null;
+
+      el('abCalculateRoute').disabled = false;
+    }
+  }
+};
+
+function abClearRoute(){
+
+  abInvalidateRoute();
+
+  if(abPickupMarker)abPickupMarker.remove();
+  if(abDestinationMarker)abDestinationMarker.remove();
+
+  abPickupMarker = null;
+  abDestinationMarker = null;
+  abPickup = null;
+  abDestination = null;
+
+  el('abPointType').value = 'pickup';
+
+  el('abRouteMessage').textContent =
+    'Choose your pickup and destination.';
+}
+
+el('abResetRoute').onclick = abClearRoute;
+
+fareForm.addEventListener('reset',()=>{
+
+  abClearRoute();
+
+  el('abRouteControls').hidden = true;
+
+  el('fareTotal').textContent = 'GH₵ —';
+
+  el('fareBreakdown').textContent =
+    'Enter your estimated journey distance.';
+});
+
+el('fareDistance').addEventListener('input',()=>{
+
+  if(abRouteController || abRouteLine){
+
+    const manualDistance = el('fareDistance').value;
+
+    abInvalidateRoute();
+
+    el('fareDistance').value = manualDistance;
+
+    calculateABFare();
+
+    el('abRouteMessage').textContent =
+      'Manual distance selected.';
+  }
+});
+
+el('passengerTab').addEventListener('click',()=>{
+
+  setTimeout(()=>{
+    if(abRouteMap)abRouteMap.invalidateSize();
+  },200);
+});
+
+// END AB RIDE AUTOMATIC ROUTE AND FARE
 
 </script>
 </body>
