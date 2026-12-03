@@ -967,6 +967,478 @@ startDispatch = function(user){
 
 // END DRIVER GPS NAVIGATION
 
+// AB RIDE LIVE DRIVER TRACKING
+
+import {deleteDoc} from
+'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+
+let liveWatch = null;
+let liveRide = null;
+let liveToken = 0;
+let liveLastWrite = 0;
+let liveWriting = false;
+let liveViews = [];
+
+const livePanel = document.createElement('div');
+
+livePanel.innerHTML = `
+<h3>Live driver tracking</h3>
+<select id="liveRideSelect"></select>
+<button id="liveStart" type="button">
+📍 Start live tracking
+</button>
+<button id="liveStop" type="button" hidden>
+🛑 Stop live tracking
+</button>
+<p id="liveMessage">
+Select an accepted ride to share your location.
+</p>
+`;
+
+livePanel.hidden = true;
+el('assigned').after(livePanel);
+
+function stopLiveTracking(removeLocation = true){
+
+  liveToken++;
+
+  if(liveWatch !== null){
+    navigator.geolocation.clearWatch(liveWatch);
+  }
+
+  const oldRide = liveRide;
+
+  liveWatch = null;
+  liveRide = null;
+
+  el('liveStart').disabled = false;
+  el('liveStop').hidden = true;
+  el('liveRideSelect').disabled = false;
+
+  el('liveMessage').textContent =
+    'Live tracking stopped.';
+
+  if(removeLocation && oldRide){
+    deleteDoc(doc(db,'driverLocations',oldRide))
+      .catch(error=>console.warn(error.code));
+  }
+}
+
+el('liveStop').onclick = ()=>{
+  stopLiveTracking();
+};
+
+el('liveStart').onclick = async()=>{
+
+  const user = auth.currentUser;
+  const rideId = el('liveRideSelect').value;
+
+  if(!user || !rideId || liveWriting)return;
+
+  if(!navigator.geolocation){
+    el('liveMessage').textContent =
+      'GPS unavailable on this device.';
+    return;
+  }
+
+  if(!confirm(
+    'Share your live GPS location with this passenger during the ride?'
+  ))return;
+
+  stopLiveTracking(false);
+
+  const token = ++liveToken;
+  const session = generation;
+
+  liveRide = rideId;
+  liveLastWrite = 0;
+
+  el('liveStart').disabled = true;
+  el('liveStop').hidden = false;
+  el('liveRideSelect').disabled = true;
+
+  el('liveMessage').textContent =
+    'Finding your live location...';
+
+  liveWatch = navigator.geolocation.watchPosition(
+
+    async position=>{
+
+      if(token !== liveToken ||
+      session !== generation ||
+      auth.currentUser?.uid !== user.uid ||
+      document.hidden)return;
+
+      if(liveWriting ||
+      Date.now()-liveLastWrite < 10000)return;
+
+      liveLastWrite = Date.now();
+      liveWriting = true;
+
+      const c = position.coords;
+
+      try{
+
+        await setDoc(
+          doc(db,'driverLocations',rideId),
+          {
+            driverId:user.uid,
+            latitude:c.latitude,
+            longitude:c.longitude,
+            accuracy:c.accuracy,
+            updatedAt:serverTimestamp()
+          }
+        );
+
+        if(token === liveToken){
+          el('liveMessage').textContent =
+            '🟢 Sharing live location. Accuracy: '+
+            Math.round(c.accuracy)+' metres.';
+        }else{
+          await deleteDoc(
+            doc(db,'driverLocations',rideId)
+          ).catch(()=>{});
+        }
+
+      }catch(error){
+
+        if(token === liveToken){
+          stopLiveTracking();
+          el('liveMessage').textContent =
+            'Tracking error: '+error.code;
+        }
+
+      }finally{
+        liveWriting = false;
+      }
+    },
+
+    error=>{
+
+      if(token !== liveToken)return;
+
+      stopLiveTracking();
+
+      el('liveMessage').textContent =
+        'GPS unavailable. Check location permissions.';
+    },
+
+    {
+      enableHighAccuracy:true,
+      maximumAge:0,
+      timeout:20000
+    }
+  );
+};
+
+const livePreviousDispatch = startDispatch;
+
+startDispatch = function(user){
+
+  livePreviousDispatch(user);
+
+  watch(
+    query(
+      collection(db,'rides'),
+      where('driverId','==',user.uid)
+    ),
+
+    snapshot=>{
+
+      const active = snapshot.docs.filter(
+        d=>d.data().status==='Accepted'
+      );
+
+      if(liveRide &&
+      !active.some(d=>d.id===liveRide)){
+        stopLiveTracking();
+      }
+
+      const select = el('liveRideSelect');
+      const selected = liveRide || select.value;
+
+      select.replaceChildren();
+
+      active.forEach(d=>{
+
+        const r = d.data();
+        const option = document.createElement('option');
+
+        option.value = d.id;
+        option.textContent =
+          r.pickup+' → '+r.destination;
+
+        select.appendChild(option);
+      });
+
+      if(active.some(d=>d.id===selected)){
+        select.value = selected;
+      }
+
+      livePanel.hidden = active.length===0;
+    },
+
+    error=>{
+      stopLiveTracking();
+      livePanel.hidden = true;
+    },
+
+    dispatchStops
+  );
+};
+
+function clearLiveViews(){
+
+  liveViews.forEach(cleanup=>cleanup());
+  liveViews = [];
+}
+
+const livePreviousClearDispatch = clearDispatch;
+
+clearDispatch = function(){
+
+  stopLiveTracking();
+  livePanel.hidden = true;
+
+  livePreviousClearDispatch();
+};
+
+const livePreviousClearSession = clearSession;
+
+clearSession = function(){
+
+  clearLiveViews();
+  livePreviousClearSession();
+};
+
+const passengerLivePanel =
+  document.createElement('div');
+
+el('myrides').after(passengerLivePanel);
+
+const livePreviousSession = startSession;
+
+startSession = function(user){
+
+  livePreviousSession(user);
+
+  watch(
+    query(
+      collection(db,'rides'),
+      where('passengerId','==',user.uid)
+    ),
+
+    snapshot=>{
+
+      clearLiveViews();
+      passengerLivePanel.replaceChildren();
+
+      snapshot.forEach(d=>{
+
+        const ride = d.data();
+
+        if(ride.status!=='Accepted' ||
+        !ride.driverId)return;
+
+        const panel =
+          document.createElement('article');
+
+        const heading =
+          document.createElement('h3');
+
+        heading.textContent =
+          '🚕 Track your taxi';
+
+        const route =
+          document.createElement('p');
+
+        route.textContent =
+          ride.pickup+' → '+ride.destination;
+
+        const message =
+          document.createElement('p');
+
+        message.textContent =
+          'Waiting for driver location...';
+
+        const mapBox =
+          document.createElement('div');
+
+        mapBox.style.height = '280px';
+        mapBox.style.borderRadius = '12px';
+        mapBox.hidden = true;
+
+        panel.append(
+          heading,route,message,mapBox
+        );
+
+        passengerLivePanel.appendChild(panel);
+
+        let map = null;
+        let marker = null;
+        let latest = null;
+        let closed = false;
+        let revision = 0;
+
+        function refreshStatus(){
+
+          if(!latest){
+            message.textContent =
+              'Waiting for driver location...';
+            return;
+          }
+
+          const age = Date.now() -
+            latest.updatedAt.toMillis();
+
+          if(age > 30000){
+            message.textContent =
+              '⚠️ Location not recently updated. Last known position.';
+          }else{
+            message.textContent =
+              '🟢 Driver location updated '+ 
+              Math.max(0,Math.floor(age/1000))+
+              ' seconds ago.';
+          }
+
+          if(map)map.invalidateSize();
+        }
+
+        function clearMap(){
+
+          latest = null;
+
+          if(map){
+            map.remove();
+            map = null;
+            marker = null;
+          }
+
+          mapBox.hidden = true;
+        }
+
+        const unsubscribe = onSnapshot(
+          doc(db,'driverLocations',d.id),
+
+          async snap=>{
+
+            const current = ++revision;
+
+            if(closed)return;
+
+            if(!snap.exists()){
+              clearMap();
+              refreshStatus();
+              return;
+            }
+
+            const g = snap.data();
+
+            if(g.driverId!==ride.driverId ||
+            !g.updatedAt ||
+            !Number.isFinite(g.latitude) ||
+            !Number.isFinite(g.longitude) ||
+            Math.abs(g.latitude)>90 ||
+            Math.abs(g.longitude)>180)return;
+
+            latest = g;
+            refreshStatus();
+
+            try{
+
+              const L = await loadGPSMap();
+
+              if(closed ||
+              current!==revision ||
+              !panel.isConnected)return;
+
+              const point = [
+                g.latitude,g.longitude
+              ];
+
+              mapBox.hidden = false;
+
+              if(!map){
+
+                map = L.map(mapBox)
+                  .setView(point,16);
+
+                L.tileLayer(
+                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  {
+                    maxZoom:19,
+                    attribution:
+                    '&copy; OpenStreetMap contributors'
+                  }
+                ).addTo(map);
+
+                marker = L.marker(point)
+                  .addTo(map)
+                  .bindPopup('Your taxi');
+
+              }else{
+
+                marker.setLatLng(point);
+                map.panTo(point);
+              }
+
+              map.invalidateSize();
+
+            }catch(error){
+
+              message.textContent =
+                'Driver location received. Map unavailable.';
+            }
+          },
+
+          error=>{
+
+            revision++;
+            clearMap();
+
+            message.textContent =
+              'Live location unavailable.';
+          }
+        );
+
+        const timer = setInterval(
+          refreshStatus,5000
+        );
+
+        liveViews.push(()=>{
+
+          closed = true;
+          unsubscribe();
+          clearInterval(timer);
+          clearMap();
+          panel.remove();
+        });
+      });
+    },
+
+    error=>{
+      clearLiveViews();
+      passengerLivePanel.replaceChildren();
+    }
+  );
+};
+
+el('logout').addEventListener(
+  'click',()=>stopLiveTracking(),true
+);
+
+document.addEventListener(
+  'visibilitychange',()=>{
+
+    if(document.hidden && liveRide){
+      stopLiveTracking();
+    }
+  }
+);
+
+// END AB RIDE LIVE DRIVER TRACKING
+
+
 </script>
 </body>
 </html>
