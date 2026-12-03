@@ -1438,6 +1438,106 @@ document.addEventListener(
 
 // END AB RIDE LIVE DRIVER TRACKING
 
+// AB RIDE FARE CALCULATOR
+
+const fareSettings = {
+  baseFare: 5,
+  pricePerKm: 2,
+  minimumFare: 10
+};
+
+const fareForm = el('booking');
+
+const oldFare = Array.from(
+  fareForm.querySelectorAll('p')
+).find(p => p.textContent.includes('Example fare:'));
+
+const farePanel = document.createElement('div');
+
+farePanel.style.cssText =
+  'background:#fff8d6;padding:16px;' +
+  'border-radius:12px;margin:12px 0;';
+
+farePanel.innerHTML = `
+  <h3>🚕 Estimated taxi fare</h3>
+
+  <label>Estimated journey distance (km)
+    <input id="fareDistance"
+      type="number"
+      min="0.1"
+      max="500"
+      step="0.1"
+      placeholder="Enter distance">
+  </label>
+
+  <p id="fareBreakdown">
+    Enter your estimated journey distance.
+  </p>
+
+  <h2 id="fareTotal">GH₵ —</h2>
+
+  <small>
+    Test estimate only. Final fare is not
+    confirmed. Distance is entered manually.
+  </small>
+`;
+
+if(oldFare){
+  oldFare.replaceWith(farePanel);
+}else{
+  fareForm.appendChild(farePanel);
+}
+
+function calculateABFare(){
+
+  const distance = Number(
+    el('fareDistance').value
+  );
+
+  if(!Number.isFinite(distance) ||
+     distance <= 0 || distance > 500){
+
+    el('fareTotal').textContent = 'GH₵ —';
+
+    el('fareBreakdown').textContent =
+      'Enter a valid journey distance.';
+
+    return;
+  }
+
+  const distanceCharge =
+    distance * fareSettings.pricePerKm;
+
+  const total = Math.max(
+    fareSettings.minimumFare,
+    fareSettings.baseFare + distanceCharge
+  );
+
+  el('fareBreakdown').textContent =
+    'Starting fare: GH₵' +
+    fareSettings.baseFare.toFixed(2) +
+    ' + Distance charge: GH₵' +
+    distanceCharge.toFixed(2);
+
+  el('fareTotal').textContent =
+    'GH₵' + total.toFixed(2);
+}
+
+el('fareDistance').addEventListener(
+  'input', calculateABFare
+);
+
+fareForm.addEventListener('reset',()=>{
+
+  el('fareTotal').textContent = 'GH₵ —';
+
+  el('fareBreakdown').textContent =
+    'Enter your estimated journey distance.';
+
+});
+
+// END AB RIDE FARE CALCULATOR
+
 
 </script>
 </body>
