@@ -2097,7 +2097,293 @@ el('logout').addEventListener(
 );
 
 // END AB RIDE AUTOMATIC STREET NAME
+// AB RIDE EASY DESTINATION SEARCH
 
+const abSearchPanel = document.createElement('div');
+
+abSearchPanel.style.cssText =
+  'background:#eef7ff;padding:14px;' +
+  'border-radius:12px;margin:12px 0;';
+
+abSearchPanel.innerHTML = `
+<button type="button" id="abFindDestination"
+style="width:100%">
+🔍 Find destination and fare
+</button>
+
+<p id="abSearchStatus" role="status">
+Enter your destination above.
+</p>
+
+<div id="abSearchResults"></div>
+`;
+
+routePanel.before(abSearchPanel);
+
+let abSearchVersion = 0;
+let abSearchController = null;
+let abLastSearch = 0;
+
+const abDestinationInput =
+  gpsForm.elements.destination;
+
+abDestinationInput.placeholder =
+  'Where are you going?';
+
+function abCancelSearch(){
+
+  abSearchVersion++;
+
+  if(abSearchController){
+    abSearchController.abort();
+    abSearchController = null;
+  }
+
+  el('abSearchResults').replaceChildren();
+  el('abFindDestination').disabled = false;
+
+  el('abSearchStatus').textContent =
+    'Enter your destination above.';
+}
+
+abDestinationInput.addEventListener(
+  'input',()=>{
+
+    abCancelSearch();
+    abClearRoute();
+  }
+);
+
+gpsForm.elements.pickup.addEventListener(
+  'input',()=>{
+
+    abCancelSearch();
+    abClearRoute();
+  }
+);
+
+el('gpsButton').addEventListener(
+  'click',()=>{
+
+    abCancelSearch();
+    abClearRoute();
+  }
+);
+
+el('gpsClear').addEventListener(
+  'click',()=>{
+
+    abCancelSearch();
+    abClearRoute();
+  }
+);
+
+el('abFindDestination').onclick = async()=>{
+
+  if(!auth.currentUser)return;
+
+  const destination =
+    abDestinationInput.value.trim();
+
+  if(!pickupGPS){
+
+    el('abSearchStatus').textContent =
+      'First use your current location above.';
+
+    return;
+  }
+
+  if(destination.length < 3){
+
+    el('abSearchStatus').textContent =
+      'Enter a destination name or address.';
+
+    return;
+  }
+
+  if(Date.now()-abLastSearch < 1500)return;
+
+  if(!confirm(
+    'Allow AB Ride to send your destination ' +
+    'and approximate pickup area to an ' +
+    'external map service to find your destination?'
+  ))return;
+
+  abCancelSearch();
+  abClearRoute();
+
+  const version = abSearchVersion;
+  const session = generation;
+  const request = gpsRequest;
+
+  const lat = pickupGPS.latitude;
+  const lon = pickupGPS.longitude;
+
+  const valid = ()=>
+    version === abSearchVersion &&
+    session === generation &&
+    request === gpsRequest &&
+    !!auth.currentUser &&
+    !!pickupGPS;
+
+  const controller = new AbortController();
+
+  abSearchController = controller;
+
+  el('abFindDestination').disabled = true;
+
+  el('abSearchStatus').textContent =
+    'Searching for your destination...';
+
+  const timeout = setTimeout(
+    ()=>controller.abort(),15000
+  );
+
+  try{
+
+    const params = new URLSearchParams({
+
+      format:'jsonv2',
+      q:destination,
+      limit:'5',
+      addressdetails:'1',
+
+      viewbox:[
+        lon-0.3,
+        lat+0.3,
+        lon+0.3,
+        lat-0.3
+      ].join(','),
+
+      bounded:'1'
+    });
+
+    abLastSearch = Date.now();
+
+    const response = await fetch(
+      'https://nominatim.openstreetmap.org/search?'
+      +params.toString(),
+      {signal:controller.signal}
+    );
+
+    if(!response.ok){
+      throw new Error('Search unavailable');
+    }
+
+    const results = await response.json();
+
+    if(!valid())return;
+
+    if(!Array.isArray(results) ||
+       !results.length){
+
+      el('abSearchStatus').textContent =
+        'Destination not found. Try the full ' +
+        'name and town, or select it on the map.';
+
+      return;
+    }
+
+    el('abSearchStatus').textContent =
+      'Choose the correct destination below:';
+
+    results.forEach(place=>{
+
+      const point = [
+        Number(place.lat),
+        Number(place.lon)
+      ];
+
+      if(!point.every(Number.isFinite) ||
+         Math.abs(point[0])>90 ||
+         Math.abs(point[1])>180)return;
+
+      const button =
+        document.createElement('button');
+
+      button.type = 'button';
+
+      button.style.cssText =
+        'display:block;width:100%;' +
+        'margin:8px 0;text-align:left;' +
+        'background:white;';
+
+      button.textContent = place.display_name;
+
+      button.onclick = async()=>{
+
+        if(!valid())return;
+
+        el('abSearchResults').replaceChildren();
+
+        abDestinationInput.value =
+          place.display_name.slice(0,200);
+
+        el('abSearchStatus').textContent =
+          'Destination selected. Preparing route...';
+
+        await el('abOpenMap').onclick();
+
+        if(!valid() || !abRouteMap)return;
+
+        abSetPoint('pickup',[lat,lon]);
+
+        abSetPoint('destination',point);
+
+        abRouteMap.fitBounds(
+          [abPickup,abDestination],
+          {padding:[25,25]}
+        );
+
+        await el('abCalculateRoute').onclick();
+
+        if(!valid())return;
+
+        el('abSearchStatus').textContent =
+          abRouteLine
+          ? 'Journey calculated. See your fare below.'
+          : 'Destination selected. Use Calculate distance and fare.';
+
+      };
+
+      el('abSearchResults').appendChild(button);
+    });
+
+  }catch(error){
+
+    if(valid()){
+
+      el('abSearchStatus').textContent =
+        'Search unavailable. Try again or ' +
+        'select your destination on the map.';
+    }
+
+  }finally{
+
+    clearTimeout(timeout);
+
+    if(version === abSearchVersion){
+
+      abSearchController = null;
+
+      el('abFindDestination').disabled = false;
+    }
+  }
+};
+
+gpsForm.addEventListener(
+  'reset',abCancelSearch
+);
+
+farePanel.querySelector('small').textContent =
+  'Test estimate only. Distance can be calculated ' +
+  'automatically or entered manually. ' +
+  'Final fare is not confirmed.';
+
+el('abOpenMap').textContent =
+  'Choose locations manually';
+
+// END AB RIDE EASY DESTINATION SEARCH
 
 </script>
 </body>
