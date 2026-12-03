@@ -1976,6 +1976,129 @@ gpsForm.elements.pickup.addEventListener(
 // END AB RIDE AUTOMATIC GPS PICKUP
 
 
+// AB RIDE AUTOMATIC STREET NAME
+
+let abAddressRequest = -1;
+let abAddressConsent = false;
+
+async function abFindStreetName(){
+
+  if(!pickupGPS ||
+     !auth.currentUser ||
+     el('passenger').hidden)return;
+
+  const request = gpsRequest;
+  const session = generation;
+  const input = gpsForm.elements.pickup;
+
+  if(abAddressRequest === request)return;
+
+  if(input.value.trim() &&
+     input.value !== 'Current GPS location')return;
+
+  abAddressRequest = request;
+
+  if(!abAddressConsent){
+
+    abAddressConsent = confirm(
+      'Allow AB Ride to send your GPS coordinates ' +
+      'to an external map service to find your street name?'
+    );
+
+    if(!abAddressConsent)return;
+  }
+
+  const lat = pickupGPS.latitude;
+  const lon = pickupGPS.longitude;
+
+  try{
+
+    const url =
+      'https://nominatim.openstreetmap.org/reverse' +
+      '?format=jsonv2&zoom=18&addressdetails=1' +
+      '&lat='+encodeURIComponent(lat) +
+      '&lon='+encodeURIComponent(lon);
+
+    const response = await fetch(url);
+
+    if(!response.ok){
+      throw new Error('Address unavailable');
+    }
+
+    const result = await response.json();
+
+    if(request !== gpsRequest ||
+       session !== generation ||
+       !pickupGPS ||
+       !auth.currentUser)return;
+
+    if(input.value !== 'Current GPS location' &&
+       input.value.trim())return;
+
+    const a = result.address || {};
+
+    const street =
+      a.road ||
+      a.pedestrian ||
+      a.residential ||
+      a.neighbourhood ||
+      a.suburb;
+
+    const town =
+      a.town ||
+      a.city ||
+      a.village ||
+      a.municipality;
+
+    const address = [...new Set(
+      [street,town,a.country].filter(Boolean)
+    )].join(', ');
+
+    if(address){
+
+      input.value = address.slice(0,200);
+
+      el('gpsMessage').textContent =
+        'GPS found. Pickup address detected. ' +
+        'Accuracy: approximately ' +
+        Math.round(pickupGPS.accuracy) +
+        ' metres.';
+    }
+
+  }catch(error){
+
+    if(request === gpsRequest &&
+       session === generation &&
+       pickupGPS){
+
+      el('gpsMessage').textContent =
+        'GPS found. Street name unavailable. ' +
+        'Your GPS pickup is still ready.';
+    }
+  }
+}
+
+const abStreetObserver =
+  new MutationObserver(abFindStreetName);
+
+abStreetObserver.observe(
+  el('gpsMessage'),
+  {
+    childList:true,
+    characterData:true,
+    subtree:true
+  }
+);
+
+el('logout').addEventListener(
+  'click',()=>{
+    abAddressConsent = false;
+  }
+);
+
+// END AB RIDE AUTOMATIC STREET NAME
+
+
 </script>
 </body>
 </html>
