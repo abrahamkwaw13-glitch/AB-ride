@@ -2936,7 +2936,89 @@ startSession = function(user){
 abRefreshOnlineButtons();
 
 // END AB RIDE DRIVER ONLINE AND OFFLINE
+// AB RIDE INTERFACE FIX
 
+const abFixedMode = new URLSearchParams(
+  window.location.search
+).get('mode');
+
+const abFixedShow = show;
+
+show = function(id){
+
+  if(abFixedMode === 'passenger'){
+    id = 'passenger';
+  }
+
+  if(abFixedMode === 'driver'){
+    id = 'driver';
+  }
+
+  if(abFixedMode === 'admin'){
+    id = 'admin';
+  }
+
+  abFixedShow(id);
+};
+
+const abFixedSession = startSession;
+
+startSession = function(user){
+
+  abFixedSession(user);
+
+  if(abFixedMode === 'passenger'){
+
+    el('navigation').hidden = true;
+    document.title = 'AB Ride Passenger';
+    show('passenger');
+
+  }else if(abFixedMode === 'driver'){
+
+    el('navigation').hidden = true;
+
+    document.querySelector('header h1')
+      .textContent = 'AB Ride Driver';
+
+    document.title = 'AB Ride Driver';
+
+    show('driver');
+    abRefreshOnlineButtons();
+
+  }else if(abFixedMode === 'admin'){
+
+    el('navigation').hidden = true;
+
+    if(user.uid === adminUID){
+      show('admin');
+    }else{
+      status('Admin access is restricted.');
+    }
+  }
+};
+
+el('logout').onclick = async()=>{
+
+  el('logout').disabled = true;
+
+  try{
+
+    await Promise.race([
+      abStopAvailability(),
+      new Promise(resolve=>
+        setTimeout(resolve,3000)
+      )
+    ]);
+
+    await abAvailabilityPreviousLogout();
+
+  }finally{
+
+    el('logout').disabled = false;
+  }
+};
+
+// END AB RIDE INTERFACE FIX
 </script>
 </body>
 </html>
