@@ -3254,6 +3254,123 @@ document.addEventListener(
 setInterval(abCheckRideAlerts,2000);
 
 // END AB RIDE AUTOMATIC DRIVER ALERTS
+// AB RIDE CONNECTION AND GPS STABILITY
+
+watch = function(q,success,error,list=stops){
+
+  const current = generation;
+
+  const stop = onSnapshot(
+    q,
+    {includeMetadataChanges:true},
+
+    snapshot=>{
+      if(current === generation){
+        success(snapshot);
+      }
+    },
+
+    err=>{
+      if(current === generation){
+        error(err);
+      }
+    }
+  );
+
+  list.push(stop);
+};
+
+const abStablePublish = abPublishAvailability;
+
+abPublishAvailability = async function(){
+
+  if(!abAvailableUID ||
+     !abAvailablePosition ||
+     abAvailableBusy)return;
+
+  if(!abCanGoOnline()){
+    abStopAvailability();
+    return;
+  }
+
+  if(Date.now() -
+     abAvailablePosition.timestamp > 30000){
+
+    el('abOnlineStatus').textContent =
+      'Refreshing GPS location...';
+
+    return;
+  }
+
+  await abStablePublish();
+};
+
+let abGPSRefreshBusy = false;
+
+setInterval(()=>{
+
+  if(!abAvailableUID ||
+     !abCanGoOnline() ||
+     abGPSRefreshBusy)return;
+
+  const version = abAvailableVersion;
+
+  abGPSRefreshBusy = true;
+
+  navigator.geolocation.getCurrentPosition(
+
+    position=>{
+
+      abGPSRefreshBusy = false;
+
+      if(version !== abAvailableVersion ||
+         !abCanGoOnline())return;
+
+      abAvailablePosition = position;
+
+      abPublishAvailability();
+    },
+
+    error=>{
+
+      abGPSRefreshBusy = false;
+
+      if(version !== abAvailableVersion)return;
+
+      if(!abAvailablePosition ||
+         Date.now() -
+         abAvailablePosition.timestamp > 60000){
+
+        abStopAvailability(
+          'Offline. GPS unavailable.'
+        );
+      }
+    },
+
+    {
+      enableHighAccuracy:true,
+      maximumAge:0,
+      timeout:10000
+    }
+  );
+
+},12000);
+
+window.addEventListener('offline',()=>{
+
+  abStopAvailability(
+    'Offline. Internet connection lost.'
+  );
+
+});
+
+window.addEventListener('online',()=>{
+
+  abRefreshOnlineButtons();
+
+});
+
+// END AB RIDE CONNECTION AND GPS STABILITY
 </script>
 </body>
 </html>
