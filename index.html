@@ -3019,6 +3019,241 @@ el('logout').onclick = async()=>{
 };
 
 // END AB RIDE INTERFACE FIX
+// AB RIDE AUTOMATIC DRIVER ALERTS
+
+const abAlertPanel = document.createElement('div');
+
+abAlertPanel.style.cssText =
+  'background:#fff3cd;padding:16px;' +
+  'border:2px solid #e69b00;' +
+  'border-radius:12px;margin:12px 0;';
+
+abAlertPanel.hidden = true;
+
+abAlertPanel.innerHTML = `
+<h2>🚨 New ride request!</h2>
+<p id="abAlertDetails" role="alert"></p>
+<button type="button" id="abViewRequest"
+style="width:100%;background:#16803c;color:white">
+View ride requests
+</button>
+`;
+
+abAvailabilityPanel.after(abAlertPanel);
+
+let abAlertAudio = null;
+let abAlertStop = null;
+let abAlertUID = null;
+let abAlertSeen = new Set();
+let abAlertReady = false;
+
+function abPlayRideSound(){
+
+  if(!abAlertAudio ||
+     abAlertAudio.state !== 'running')return;
+
+  [0,0.3,0.6].forEach(delay=>{
+
+    const oscillator =
+      abAlertAudio.createOscillator();
+
+    const gain = abAlertAudio.createGain();
+
+    const time =
+      abAlertAudio.currentTime + delay;
+
+    oscillator.type = 'sine';
+    oscillator.frequency.value = 880;
+
+    gain.gain.setValueAtTime(0.15,time);
+
+    gain.gain.exponentialRampToValueAtTime(
+      0.001,time+0.22
+    );
+
+    oscillator.connect(gain);
+    gain.connect(abAlertAudio.destination);
+
+    oscillator.start(time);
+    oscillator.stop(time+0.25);
+  });
+}
+
+el('abGoOnline').addEventListener(
+  'click',()=>{
+
+    try{
+
+      const AudioClass =
+        window.AudioContext ||
+        window.webkitAudioContext;
+
+      if(!AudioClass)return;
+
+      if(!abAlertAudio){
+        abAlertAudio = new AudioClass();
+      }
+
+      abAlertAudio.resume().catch(()=>{});
+
+    }catch(error){
+      console.warn('Alert sound unavailable');
+    }
+  }
+);
+
+function abClearRideAlerts(){
+
+  if(abAlertStop){
+    abAlertStop();
+    abAlertStop = null;
+  }
+
+  abAlertUID = null;
+  abAlertReady = false;
+  abAlertSeen.clear();
+  abAlertPanel.hidden = true;
+
+  el('abAlertDetails').textContent = '';
+}
+
+function abCheckRideAlerts(){
+
+  const uid = auth.currentUser?.uid;
+
+  const online =
+    !!uid &&
+    abAvailableUID === uid &&
+    abCanGoOnline() &&
+    el('abOnlineStatus').textContent
+      .startsWith('🟢 Online');
+
+  if(!online){
+
+    abClearRideAlerts();
+    return;
+  }
+
+  if(abAlertStop && abAlertUID === uid)return;
+
+  abClearRideAlerts();
+
+  abAlertUID = uid;
+
+  abAlertStop = onSnapshot(
+
+    query(
+      collection(db,'rides'),
+      where('status','==','Requested')
+    ),
+
+    {includeMetadataChanges:true},
+
+    snapshot=>{
+
+      if(abAlertUID !== uid ||
+         abAvailableUID !== uid ||
+         auth.currentUser?.uid !== uid ||
+         !abCanGoOnline())return;
+
+      if(snapshot.metadata.fromCache){
+
+        abAlertPanel.hidden = true;
+        return;
+      }
+
+      const rides = snapshot.docs.filter(d=>{
+
+        const r = d.data();
+
+        return r.passengerId !== uid &&
+               !r.driverId;
+      });
+
+      const newRides = rides.filter(
+        d=>!abAlertSeen.has(d.id)
+      );
+
+      abAlertSeen = new Set(
+        rides.map(d=>d.id)
+      );
+
+      if(!rides.length){
+
+        abAlertPanel.hidden = true;
+        abAlertReady = true;
+        return;
+      }
+
+      const ride = (
+        newRides[0] || rides[0]
+      ).data();
+
+      el('abAlertDetails').textContent =
+        'Pickup: '+ride.pickup+
+        ' | Destination: '+ride.destination+
+        ' | Available rides: '+rides.length;
+
+      abAlertPanel.hidden = false;
+
+      if(newRides.length){
+        abPlayRideSound();
+      }
+
+      abAlertReady = true;
+    },
+
+    error=>{
+
+      abClearRideAlerts();
+
+      console.warn(
+        'Ride alert error:',error.code
+      );
+    }
+  );
+}
+
+el('abViewRequest').onclick = ()=>{
+
+  el('available').scrollIntoView({
+    behavior:'smooth',
+    block:'center'
+  });
+};
+
+const abAlertObserver =
+  new MutationObserver(abCheckRideAlerts);
+
+abAlertObserver.observe(
+  el('abOnlineStatus'),
+  {
+    childList:true,
+    characterData:true,
+    subtree:true
+  }
+);
+
+el('abGoOffline').addEventListener(
+  'click',abClearRideAlerts
+);
+
+el('logout').addEventListener(
+  'click',abClearRideAlerts
+);
+
+document.addEventListener(
+  'visibilitychange',()=>{
+
+    if(document.hidden){
+      abClearRideAlerts();
+    }
+  }
+);
+
+setInterval(abCheckRideAlerts,2000);
+
+// END AB RIDE AUTOMATIC DRIVER ALERTS
 </script>
 </body>
 </html>
