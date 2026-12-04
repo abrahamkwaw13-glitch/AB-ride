@@ -2856,7 +2856,77 @@ el('logout').onclick = async()=>{
     ]);
 
     await abAvailabilityPreviousLogout();
+// AB RIDE SEPARATE APP INTERFACES
 
+const abAppMode = new URLSearchParams(
+  window.location.search
+).get('mode');
+
+const abOriginalShow = show;
+
+show = function(id){
+
+  if(abAppMode === 'passenger'){
+    id = 'passenger';
+  }
+
+  if(abAppMode === 'driver'){
+    id = 'driver';
+  }
+
+  if(abAppMode === 'admin'){
+    id = 'admin';
+  }
+
+  abOriginalShow(id);
+};
+
+const abModeSession = startSession;
+
+startSession = function(user){
+
+  abModeSession(user);
+
+  if(abAppMode === 'passenger'){
+
+    el('navigation').hidden = true;
+
+    document.querySelector('header h1')
+      .textContent = 'AB Ride';
+
+    document.title = 'AB Ride Passenger';
+
+    show('passenger');
+
+  }else if(abAppMode === 'driver'){
+
+    el('navigation').hidden = true;
+
+    document.querySelector('header h1')
+      .textContent = 'AB Ride Driver';
+
+    document.title = 'AB Ride Driver';
+
+    show('driver');
+
+    abRefreshOnlineButtons();
+
+  }else if(abAppMode === 'admin'){
+
+    el('navigation').hidden = true;
+
+    if(user.uid === adminUID){
+
+      show('admin');
+
+    }else{
+
+      status('Admin access is restricted.');
+    }
+  }
+};
+
+// END AB RIDE SEPARATE APP INTERFACES
   }finally{
 
     el('logout').disabled = false;
