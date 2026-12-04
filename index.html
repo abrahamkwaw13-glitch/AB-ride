@@ -3371,6 +3371,46 @@ window.addEventListener('online',()=>{
 });
 
 // END AB RIDE CONNECTION AND GPS STABILITY
+// AB RIDE PAYMENT OPTIONS
+
+const abPaymentSelect =
+  document.querySelector(
+    '#booking select[name="payment"]'
+  );
+
+abPaymentSelect.replaceChildren();
+
+[
+  'Cash',
+  'MTN Mobile Money',
+  'Telecel Cash',
+  'AT Money'
+].forEach(method => {
+  abPaymentSelect.add(
+    new Option(method, method)
+  );
+});
+
+const abOnlinePayment = new Option(
+  'AB Ride Online - Coming soon',
+  'AB Ride Online'
+);
+
+abOnlinePayment.disabled = true;
+
+abPaymentSelect.add(abOnlinePayment);
+
+const abPaymentNote =
+  document.createElement('p');
+
+abPaymentNote.style.fontSize = '14px';
+
+abPaymentNote.textContent =
+  'Pay your driver directly after your journey.';
+
+abPaymentSelect.after(abPaymentNote);
+
+// END AB RIDE PAYMENT OPTIONS
 </script>
 </body>
 </html>
