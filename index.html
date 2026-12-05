@@ -399,7 +399,7 @@ await addDoc(collection(db,'rides'),{
 passengerId:user.uid,
 pickup,
 destination,
-payment:'Cash',
+payment:data.get('payment'),
 status:'Requested',
 createdAt:serverTimestamp()
 });
@@ -776,7 +776,7 @@ gpsForm.onsubmit = async e=>{
       passengerId:user.uid,
       pickup,
       destination,
-      payment:'Cash',
+      payment:new FormData(gpsForm).get('payment'),
       status:'Requested',
       createdAt:serverTimestamp()
     });
