@@ -47,6 +47,9 @@ body{background:#f3f4f5}main{max-width:640px;padding:10px 12px 30px}header{displ
 #abMapHome #abRouteMap{height:clamp(260px,40vh,420px)!important}#abMapHome>h3,#abMapHome>.maphint{display:none}#abMapHome{padding-bottom:0}#abMapHome>button{font-size:12px;margin:5px 12px}#passenger>h2{font-size:25px}#booking{padding:0 16px 18px}#abTripCard{border:2px solid #171717;border-radius:18px;padding:15px;display:flex;align-items:center;gap:12px;margin:14px 0;background:white}#abTripCard .car{font-size:40px}#abTripCard strong{font-size:19px}#abTripCard small{display:block;margin-top:5px}#abTripPrice{margin-left:auto;font-size:21px;font-weight:800;white-space:nowrap}#abRequestDock{position:sticky;bottom:0;background:white;padding:10px 0 max(10px,env(safe-area-inset-bottom));z-index:450;box-shadow:0 -6px 16px #fff}#abRequestDock button{width:100%;background:#171717;color:#ffcf24;font-size:18px;min-height:54px}#abTripReview{margin-top:18px;border-top:1px solid #ddd;padding-top:14px}#abTripReview h3{font-size:22px;margin:0}#abTripReview p{font-size:13px;color:#555}#abRouteControls{background:#f5f6f7;padding:10px;border-radius:12px}#abRouteControls button{margin:4px}#abFareDetails{margin:10px 0}#abFareDetails summary{font-size:14px;font-weight:600;cursor:pointer}#bookingStatus{font-weight:600}#passenger{overflow:visible}#abMapHome{overflow:hidden;border-radius:22px 22px 0 0}
 
 .abTaxiMarker{font-size:28px;line-height:32px;text-align:center} #driver{min-width:0;overflow-wrap:anywhere} #liveRideSelect{max-width:100%;min-width:0} nav button{min-width:0;padding-inline:8px} header .tagline{flex-shrink:0}
+
+/* V6 map-first presentation */
+#abMapHome #abRouteMap{height:clamp(340px,48vh,520px)!important}#abTripReview{border:0;padding-top:12px}#abTripCard{border:2px solid #171717;padding:18px 12px}#abTripCard .car{width:70px;flex-shrink:0}#abTripCard svg{width:70px;height:42px}#abRequestDock{box-shadow:0 -8px 24px #0001}#abNearbyStatus{padding:8px 14px;margin:0;font-size:13px;background:#fff} .abTaxiMarker{transition:transform .65s linear}#abDriverMapCanvas{height:clamp(340px,48vh,520px)!important}#passenger>div>article>div.leaflet-container{height:clamp(340px,48vh,520px)!important}#abTripPrice{font-size:19px}#abTripReview h3{font-size:24px}#abRouteControls{background:#f6f6f6}
 </style>
 </head>
 <body>
@@ -1299,7 +1302,7 @@ startSession = function(user){
         const mapBox =
           document.createElement('div');
 
-        mapBox.style.height = '280px';
+        mapBox.style.height = '420px';
         mapBox.style.borderRadius = '12px';
         mapBox.hidden = true;
 
@@ -1339,7 +1342,7 @@ startSession = function(user){
             if(pickupPoint && map){
               const metres=map.distance(pickupPoint,[latest.latitude,latest.longitude]);
               if(metres<=75 && latest.accuracy<=50){message.textContent='📍 Your taxi appears to have arrived near the pickup point.'; if(!arrivalNotified){arrivalNotified=true; if(navigator.vibrate)navigator.vibrate(250);}}
-              else message.textContent+=' • '+(metres/1000).toFixed(2)+' km straight-line distance to pickup • Approx. '+Math.max(1,Math.ceil(metres/1000/20*60))+' min to pickup (rough estimate, not road ETA).';
+              else {const r=line && abRoadCache.get(line); message.textContent+=r?.result ? ' • '+abRoadLabel(r.result) : ' • Road ETA unavailable or calculating.';}
             }
           }
 
@@ -1428,9 +1431,10 @@ startSession = function(user){
               if(pickupPoint){
                 if(!pickupMarker) pickupMarker=L.circleMarker(pickupPoint,{color:'#2563eb',radius:8}).addTo(map).bindPopup('Pickup');
                 if(!line) line=L.polyline([point,pickupPoint],{dashArray:'6 8'}).addTo(map);
-                else line.setLatLngs([point,pickupPoint]);
+                else if(!abRoadCache.get(line)?.result) line.setLatLngs([point,pickupPoint]);
                 map.fitBounds([point,pickupPoint],{padding:[25,25],maxZoom:16});
               }
+              if(line && pickupPoint)abLiveRoad(line,point,pickupPoint,()=>!closed && !!map && line!==null,refreshStatus);
               map.invalidateSize();
 
             }catch(error){
@@ -1864,8 +1868,8 @@ el('abCalculateRoute').onclick = async()=>{
 
     abRouteLine = L.geoJSON(route.geometry,{
       style:{
-        color:'#2563eb',
-        weight:5
+        color:'#171717',
+        weight:6
       }
     }).addTo(abRouteMap);
 
@@ -3559,7 +3563,7 @@ async function abDriverDetails(panel,uid,isClosed){
 // Embedded driver map, using the existing accepted-ride GPS stream.
 const abDriverMapPanel=document.createElement('article');
 abDriverMapPanel.hidden=true;
-abDriverMapPanel.innerHTML='<h3>Live pickup map</h3><p id="abDriverMapStatus" role="status">Waiting for GPS…</p><div id="abDriverMapCanvas" style="height:320px;border-radius:12px;overflow:hidden"></div><small>Blue pin: pickup. Taxi: your location. Dashed line is not a road route.</small>';
+abDriverMapPanel.innerHTML='<h3>Live pickup map</h3><p id="abDriverMapStatus" role="status">Waiting for GPS…</p><div id="abDriverMapCanvas" style="height:320px;border-radius:12px;overflow:hidden"></div><small>Blue pin: pickup. Taxi: your location. Solid line: estimated road route. Dashed line: direct connection only.</small>';
 el('driverMessage').after(abDriverMapPanel);
 let abDM=null,abDMTaxi=null,abDMPickup=null,abDMLine=null,abDMRide=null,abDMPoint=null,abDMVersion=0,abDMLoading=false;
 function abClearDriverMap(){
@@ -3596,15 +3600,53 @@ async function abDriverMapPosition(id,c){
   abDMTaxi.setLatLng(abDMPoint); abDM.invalidateSize();
   if(abDMPickup){
    const pickup=abDMPickup.getLatLng();
-   abDMLine.setLatLngs([abDMPoint,pickup]);
+   if(!abRoadCache.get(abDMLine)?.result)abDMLine.setLatLngs([abDMPoint,pickup]);
    abDM.fitBounds([abDMPoint,pickup],{padding:[30,30],maxZoom:16});
    const km=abDM.distance(abDMPoint,pickup)/1000;
-   el('abDriverMapStatus').textContent=km.toFixed(2)+' km straight-line to pickup • Rough estimate '+Math.max(1,Math.ceil(km*3))+' min (not road ETA).';
+   const r=abRoadCache.get(abDMLine); el('abDriverMapStatus').textContent=r?.result?abRoadLabel(r.result):'Calculating road route to pickup…'; abLiveRoad(abDMLine,abDMPoint,[pickup.lat,pickup.lng],()=>version===abDMVersion && !!abDM,()=>{const v=abRoadCache.get(abDMLine);el('abDriverMapStatus').textContent=v?.result?abRoadLabel(v.result):'Road route unavailable. Use pickup navigation.';});
   }else{abDM.panTo(abDMPoint);el('abDriverMapStatus').textContent='Your GPS is active. Pickup coordinates unavailable; use the pickup address.';}
  }catch(e){if(version===abDMVersion)el('abDriverMapStatus').textContent='Map unavailable. GPS tracking can continue.';}
  finally{if(version===abDMVersion)abDMLoading=false;}
 }
 el('driverTab').addEventListener('click',()=>setTimeout(()=>{if(abDM)abDM.invalidateSize();},200));
+
+
+// V6: opt-in road routing for live pickup maps; no database schema changes.
+const abRoadCache=new WeakMap();
+let abLiveRouting=false;
+const abRoadLabel=r=> (r.distance/1000).toFixed(2)+' km by road • '+Math.max(1,Math.ceil(r.duration/60))+' min estimated (no live traffic)';
+async function abLiveRoad(line,a,b,valid,done){
+ if(!abLiveRouting || !line || !valid())return;
+ let state=abRoadCache.get(line);
+ if(state && (state.pending || Date.now()-state.time<30000))return;
+ state={time:Date.now(),pending:true,result:null};abRoadCache.set(line,state);
+ const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),12000);
+ try{const response=await fetch('https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=full&geometries=geojson',{signal:controller.signal});
+ if(!response.ok)throw Error('Route unavailable');const data=await response.json(),r=data.routes?.[0];
+ if(!r || !Number.isFinite(r.distance)||!Number.isFinite(r.duration)||!r.geometry?.coordinates?.length)throw Error('No route');
+ if(!valid()||!abLiveRouting)return;state.result=r;line.setLatLngs(r.geometry.coordinates.map(c=>[c[1],c[0]]));line.setStyle({color:'#171717',weight:5,dashArray:null});
+ }catch(e){if(valid()){line.setLatLngs([a,b]);line.setStyle({color:'#777',dashArray:'6 8'});}}finally{clearTimeout(timer);state.pending=false;if(valid())done();}
+}
+const roadConsent=document.createElement('label');roadConsent.style.cssText='font-size:12px;padding:8px 12px';roadConsent.innerHTML='<input type="checkbox" style="display:inline;width:auto;min-height:0;margin-right:8px">Enable live road ETA (shares taxi and pickup coordinates with OSRM test routing service)';
+el('navigation').after(roadConsent);roadConsent.hidden=true;
+roadConsent.firstElementChild.onchange=e=>{abLiveRouting=e.target.checked;};
+const roadAuthObserver=new MutationObserver(()=>{roadConsent.hidden=!auth.currentUser;if(!auth.currentUser){abLiveRouting=false;roadConsent.firstElementChild.checked=false;}});roadAuthObserver.observe(el('authform'),{attributes:true,attributeFilter:['hidden']});
+// Show only real, recent online drivers, if existing database rules allow reading them.
+const nearby=document.createElement('p');nearby.id='abNearbyStatus';nearby.textContent='Nearby taxis: waiting for pickup location';abHome.append(nearby);
+let nearbyStop=null,nearbyLayer=null,nearbyData=[],nearbyError=false;
+function nearbyRefresh(){
+ if(!auth.currentUser||!abRouteMap||el('passenger').hidden)return;
+ if(!nearbyLayer)nearbyLayer=L.layerGroup().addTo(abRouteMap);nearbyLayer.clearLayers();
+ const center=abPickup||(pickupGPS?[pickupGPS.latitude,pickupGPS.longitude]:null);
+ if(nearbyError){nearby.textContent='Nearby taxi locations unavailable.';return;}
+ if(!center){nearby.textContent='Select pickup to see nearby taxis.';return;}
+ const list=nearbyData.filter(d=>d.online===true&&d.updatedAt?.toMillis&&Date.now()-d.updatedAt.toMillis()<60000&&Number.isFinite(d.latitude)&&Number.isFinite(d.longitude)&&abRouteMap.distance(center,[d.latitude,d.longitude])<=5000);
+ for(const d of list)L.marker([d.latitude,d.longitude],{icon:L.divIcon({html:'🚕',className:'abTaxiMarker',iconSize:[32,32]})}).bindPopup('Available taxi').addTo(nearbyLayer);
+ nearby.textContent=list.length+' recently online taxi'+(list.length===1?'':'s')+' within 5 km';
+}
+onAuthStateChanged(auth,user=>{if(nearbyStop)nearbyStop();nearbyStop=null;nearbyData=[];nearbyError=false;if(nearbyLayer)nearbyLayer.clearLayers();if(user)nearbyStop=onSnapshot(query(collection(db,'driverAvailability'),where('online','==',true)),snap=>{nearbyData=snap.docs.filter(d=>d.id!==user.uid).map(d=>d.data());nearbyRefresh();},()=>{nearbyError=true;nearbyRefresh();});});
+setInterval(nearbyRefresh,5000);
+el('abTripCard').querySelector('.car').innerHTML='<svg viewBox="0 0 100 55" aria-hidden="true"><ellipse cx="50" cy="47" rx="44" ry="5" fill="#ddd"/><path d="M8 34L17 28 30 13Q34 9 43 9H65L82 28 92 32 95 43H5Z" fill="#ffcf24" stroke="#171717" stroke-width="2"/><path d="M24 27L35 14H48V27ZM53 14H64L76 27H53Z" fill="#333"/><rect x="44" y="4" width="16" height="6" rx="2" fill="#171717"/><circle cx="24" cy="43" r="9" fill="#171717"/><circle cx="77" cy="43" r="9" fill="#171717"/><circle cx="24" cy="43" r="4" fill="#aaa"/><circle cx="77" cy="43" r="4" fill="#aaa"/></svg>';
 
 </script>
 </body>
