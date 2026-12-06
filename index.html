@@ -45,6 +45,8 @@ body{background:#f3f4f5}main{max-width:640px;padding:10px 12px 30px}header{displ
 
 /* V3 passenger booking sheet */
 #abMapHome #abRouteMap{height:clamp(260px,40vh,420px)!important}#abMapHome>h3,#abMapHome>.maphint{display:none}#abMapHome{padding-bottom:0}#abMapHome>button{font-size:12px;margin:5px 12px}#passenger>h2{font-size:25px}#booking{padding:0 16px 18px}#abTripCard{border:2px solid #171717;border-radius:18px;padding:15px;display:flex;align-items:center;gap:12px;margin:14px 0;background:white}#abTripCard .car{font-size:40px}#abTripCard strong{font-size:19px}#abTripCard small{display:block;margin-top:5px}#abTripPrice{margin-left:auto;font-size:21px;font-weight:800;white-space:nowrap}#abRequestDock{position:sticky;bottom:0;background:white;padding:10px 0 max(10px,env(safe-area-inset-bottom));z-index:450;box-shadow:0 -6px 16px #fff}#abRequestDock button{width:100%;background:#171717;color:#ffcf24;font-size:18px;min-height:54px}#abTripReview{margin-top:18px;border-top:1px solid #ddd;padding-top:14px}#abTripReview h3{font-size:22px;margin:0}#abTripReview p{font-size:13px;color:#555}#abRouteControls{background:#f5f6f7;padding:10px;border-radius:12px}#abRouteControls button{margin:4px}#abFareDetails{margin:10px 0}#abFareDetails summary{font-size:14px;font-weight:600;cursor:pointer}#bookingStatus{font-weight:600}#passenger{overflow:visible}#abMapHome{overflow:hidden;border-radius:22px 22px 0 0}
+
+.abTaxiMarker{font-size:28px;line-height:32px;text-align:center} #driver{min-width:0;overflow-wrap:anywhere} #liveRideSelect{max-width:100%;min-width:0} nav button{min-width:0;padding-inline:8px} header .tagline{flex-shrink:0}
 </style>
 </head>
 <body>
@@ -385,6 +387,7 @@ e=>el('myrides').textContent='History error: '+e.code
 );
 
 watch(doc(db,'drivers',user.uid),snap=>{
+if(snap.exists() && snap.data().approved===true && !el('dispatch').hidden)return;
 clearDispatch();
 el('register').hidden=snap.exists();
 
@@ -1027,6 +1030,7 @@ function stopLiveTracking(removeLocation = true){
   }
 
   const oldRide = liveRide;
+  abClearDriverMap();
 
   liveWatch = null;
   liveRide = null;
@@ -1094,6 +1098,7 @@ async function abStartLive(automatic=false){
       liveWriting = true;
 
       const c = position.coords;
+      abDriverMapPosition(rideId,c);
 
       try{
 
@@ -1234,13 +1239,15 @@ const livePreviousClearSession = clearSession;
 clearSession = function(){
 
   clearLiveViews();
+  passengerLivePanel.replaceChildren();
+  el('abMapHome').hidden=false;
   livePreviousClearSession();
 };
 
 const passengerLivePanel =
   document.createElement('div');
 
-el('booking').before(passengerLivePanel);
+el('abMapHome').before(passengerLivePanel);
 passengerLivePanel.style.cssText='margin:12px 16px;';
 
 const livePreviousSession = startSession;
@@ -1259,6 +1266,7 @@ startSession = function(user){
 
       clearLiveViews();
       passengerLivePanel.replaceChildren();
+      el('abMapHome').hidden=snapshot.docs.some(d=>d.data().status==='Accepted' && d.data().driverId);
 
       snapshot.forEach(d=>{
 
@@ -1307,7 +1315,7 @@ startSession = function(user){
         let arrivalNotified=false;
         let revision = 0;
         let pickupPoint=null, pickupMarker=null, line=null;
-        getDoc(doc(db,'rideLocations',d.id)).then(s=>{const v=s.data(); if(!closed && v && Number.isFinite(v.latitude) && Number.isFinite(v.longitude)) pickupPoint=[v.latitude,v.longitude];}).catch(()=>{});
+        getDoc(doc(db,'rideLocations',d.id)).then(s=>{const v=s.data(); if(!closed && v && Number.isFinite(v.latitude) && Number.isFinite(v.longitude)) {pickupPoint=[v.latitude,v.longitude]; if(map && latest){pickupMarker=L.circleMarker(pickupPoint,{color:'#2563eb',radius:8}).addTo(map).bindPopup('Pickup'); line=L.polyline([[latest.latitude,latest.longitude],pickupPoint],{dashArray:'6 8'}).addTo(map); map.fitBounds([[latest.latitude,latest.longitude],pickupPoint],{padding:[25,25],maxZoom:16}); refreshStatus();}}}).catch(()=>{});
 
         function refreshStatus(){
 
@@ -1460,6 +1468,7 @@ startSession = function(user){
     error=>{
       clearLiveViews();
       passengerLivePanel.replaceChildren();
+      el('abMapHome').hidden=false;
     }
   );
 };
@@ -3545,6 +3554,57 @@ async function abDriverDetails(panel,uid,isClosed){
   }else{const note=document.createElement('small');note.textContent='Driver contact number not available.';panel.append(note);}
  }catch(e){if(!isClosed())details.textContent='Driver details unavailable. Contact AB Ride support.';}
 }
+
+
+// Embedded driver map, using the existing accepted-ride GPS stream.
+const abDriverMapPanel=document.createElement('article');
+abDriverMapPanel.hidden=true;
+abDriverMapPanel.innerHTML='<h3>Live pickup map</h3><p id="abDriverMapStatus" role="status">Waiting for GPS…</p><div id="abDriverMapCanvas" style="height:320px;border-radius:12px;overflow:hidden"></div><small>Blue pin: pickup. Taxi: your location. Dashed line is not a road route.</small>';
+el('driverMessage').after(abDriverMapPanel);
+let abDM=null,abDMTaxi=null,abDMPickup=null,abDMLine=null,abDMRide=null,abDMPoint=null,abDMVersion=0,abDMLoading=false;
+function abClearDriverMap(){
+ abDMVersion++; abDMLoading=false; abDMRide=null; abDMPoint=null;
+ if(abDM)abDM.remove(); abDM=abDMTaxi=abDMPickup=abDMLine=null;
+ abDriverMapPanel.hidden=true;
+}
+async function abDriverMapPosition(id,c){
+ if(liveRide!==id)return;
+ if(abDMRide!==id){abClearDriverMap();abDMRide=id;}
+ abDMPoint=[c.latitude,c.longitude];
+ abDriverMapPanel.hidden=false;
+ if(abDMLoading)return;
+ const version=abDMVersion;
+ try{
+  if(!abDM){
+   abDMLoading=true;
+   const L=await loadGPSMap();
+   if(version!==abDMVersion)return;
+   abDM=L.map('abDriverMapCanvas').setView(abDMPoint,16);
+   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(abDM);
+   abDMTaxi=L.marker(abDMPoint,{icon:L.divIcon({html:'🚕',className:'abTaxiMarker',iconSize:[32,32]})}).addTo(abDM).bindPopup('Your taxi');
+   try{
+    const snap=await getDoc(doc(db,'rideLocations',id));
+    if(version!==abDMVersion)return;
+    const g=snap.data();
+    if(g && Number.isFinite(g.latitude)&&Number.isFinite(g.longitude)&&Math.abs(g.latitude)<=90&&Math.abs(g.longitude)<=180){
+     abDMPickup=L.circleMarker([g.latitude,g.longitude],{color:'#2563eb',radius:9}).addTo(abDM).bindPopup('Passenger pickup');
+     abDMLine=L.polyline([abDMPoint,abDMPickup.getLatLng()],{dashArray:'6 8'}).addTo(abDM);
+    }
+   }catch(e){console.warn('Pickup map:',e.code);}
+  }
+  if(version!==abDMVersion)return;
+  abDMTaxi.setLatLng(abDMPoint); abDM.invalidateSize();
+  if(abDMPickup){
+   const pickup=abDMPickup.getLatLng();
+   abDMLine.setLatLngs([abDMPoint,pickup]);
+   abDM.fitBounds([abDMPoint,pickup],{padding:[30,30],maxZoom:16});
+   const km=abDM.distance(abDMPoint,pickup)/1000;
+   el('abDriverMapStatus').textContent=km.toFixed(2)+' km straight-line to pickup • Rough estimate '+Math.max(1,Math.ceil(km*3))+' min (not road ETA).';
+  }else{abDM.panTo(abDMPoint);el('abDriverMapStatus').textContent='Your GPS is active. Pickup coordinates unavailable; use the pickup address.';}
+ }catch(e){if(version===abDMVersion)el('abDriverMapStatus').textContent='Map unavailable. GPS tracking can continue.';}
+ finally{if(version===abDMVersion)abDMLoading=false;}
+}
+el('driverTab').addEventListener('click',()=>setTimeout(()=>{if(abDM)abDM.invalidateSize();},200));
 
 </script>
 </body>
