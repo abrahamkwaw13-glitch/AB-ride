@@ -198,6 +198,7 @@ el('dispatch').hidden=true;
 }
 
 function clearSession(){
+abPassengerReady=false; abPassengerActive=[];
 stops.forEach(stop=>stop());
 stops=[];
 clearDispatch();
@@ -240,6 +241,7 @@ return box;
 }
 
 let abAcceptPending=false;
+let abPassengerReady=false, abPassengerActive=[], abBookingPending=false;
 function action(box,label,work,uid){
 const button=document.createElement('button');
 button.textContent=label;
@@ -256,9 +258,9 @@ finally{button.disabled=false;if(label==='Accept ride')abAcceptPending=false;}
 box.appendChild(button);
 }
 
-function watch(q,success,error,list=stops){
+function watch(q,success,error,list=stops,metadata=false){
 const current=generation;
-const stop=onSnapshot(q,snapshot=>{
+const stop=onSnapshot(q,{includeMetadataChanges:metadata},snapshot=>{
 if(current===generation)success(snapshot);
 },err=>{
 if(current===generation)error(err);
@@ -380,6 +382,9 @@ where('passengerId','==',user.uid)),
 snapshot=>{
 const box=el('myrides');
 box.replaceChildren();
+abPassengerReady=!snapshot.metadata.fromCache;
+abPassengerActive=snapshot.docs.filter(d=>['Requested','Accepted'].includes(d.data().status));
+abUpdateBookingStatus();
 const sorted=[...snapshot.docs].sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0));
 sorted.forEach(d=>{
 const r=d.data();
@@ -388,10 +393,12 @@ const row=item(box,r.pickup+' → '+r.destination+' • '+(labels[r.status]||r.s
 const date=document.createElement('small');
 date.textContent=r.createdAt?.toDate?.().toLocaleString()||'Date unavailable';
 row.append(date);
+if(r.status==='Requested') action(row,'Cancel ride',()=>runTransaction(db,async tx=>{const ref=doc(db,'rides',d.id);const snap=await tx.get(ref);if(!snap.exists()||snap.data().passengerId!==user.uid||snap.data().status!=='Requested')throw Error('Ride is no longer pending');tx.update(ref,{status:'Cancelled'});}),user.uid);
+if(r.status==='Accepted' && r.driverId) abContactPanel(row,d.id,'driver');
 });
 if(snapshot.empty)box.textContent='No rides yet.';
 },
-e=>el('myrides').textContent='History error: '+e.code
+e=>{abPassengerReady=false;el('myrides').textContent='History error: '+e.code;},stops,true
 );
 
 watch(doc(db,'drivers',user.uid),snap=>{
@@ -510,6 +517,7 @@ snapshot.forEach(d=>{
 const r=d.data();
 const row=item(box,r.pickup+' → '+r.destination+' • '+r.status);
 if(r.status==='Accepted'){
+abContactPanel(row,d.id,'passenger');
 action(row,'Complete ride',()=>updateDoc(
 doc(db,'rides',d.id),{
 status:'Completed'
@@ -812,6 +820,7 @@ gpsForm.onsubmit = async e=>{
       createdAt:serverTimestamp()
     });
 
+    batch.set(doc(db,'rideContacts',rideRef.id,'parties','passenger'),{phone:abPhone,uid:user.uid});
     if(location){
       batch.set(
         doc(db,'rideLocations',rideRef.id),
@@ -1313,6 +1322,7 @@ startSession = function(user){
 
         panel.append(heading,route,message,mapBox);
         abDriverDetails(panel,ride.driverId,()=>closed);
+        abContactPanel(panel,d.id,'driver');
 
         passengerLivePanel.appendChild(panel);
 
@@ -3435,24 +3445,31 @@ abV3Refresh();
 const abV3OriginalSubmit=gpsForm.onsubmit;
 gpsForm.onsubmit=async function(e){
  e.preventDefault();
- if(abV3Submit.disabled || !auth.currentUser)return;
+ if(abV3Submit.disabled || !auth.currentUser || abBookingPending)return;
+ if(!abPassengerReady){el('bookingStatus').textContent='Checking existing rides. Please wait for connection.';return;}
+ if(abPassengerActive.length){abUpdateBookingStatus();return;}
+ if(!abRequirePhone())return;
  const distance=Number(el('fareDistance').value);
  if(!Number.isFinite(distance)||distance<0.1||distance>500){
   abV3Details.open=true; el('bookingStatus').textContent='Calculate your journey or enter an estimated distance before requesting a driver.'; el('fareDistance').focus(); return;
  }
  if(!confirm('Request an AB Taxi?\nEstimated fare: '+el('fareTotal').textContent+'\nPayment: '+abPaymentSelect.value+'\nFinal fare is not confirmed.'))return;
- await abV3OriginalSubmit.call(this,e);
+ abBookingPending=true;
+ try{await abV3OriginalSubmit.call(this,e);}finally{abBookingPending=false;}
 };
 
 
 // V3 booking experience upgrade
 import {runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 async function abClaimRide(id,uid){
+ if(!abRequirePhone())throw Error('Save your contact number first');
+ const phone=abPhone;
  if(auth.currentUser?.uid!==uid || !abCanGoOnline() || abAvailableUID!==uid || !el('abOnlineStatus').textContent.startsWith('🟢 Online'))throw Error('Driver is not available');
  await runTransaction(db,async tx=>{
   const ref=doc(db,'rides',id), snap=await tx.get(ref);
   if(!snap.exists() || snap.data().status!=='Requested' || snap.data().driverId || snap.data().passengerId===uid)throw Error('Ride no longer available');
   tx.update(ref,{status:'Accepted',driverId:uid});
+  tx.set(doc(db,'rideContacts',id,'parties','driver'),{phone,uid});
  });
 }
 async function abDriverDetails(panel,uid,isClosed){
@@ -3462,12 +3479,7 @@ async function abDriverDetails(panel,uid,isClosed){
   if(isClosed())return;
   if(!snap.exists())throw Error('Unavailable');
   const d=snap.data(); details.textContent='Driver: '+(d.name||'Unavailable')+' • Vehicle: '+(d.plate||'Unavailable');
-  const phone=String(d.phone||'').trim();
-  if(/^\+?[0-9]{7,15}$/.test(phone)){
-   for(const [label,scheme] of [['Call driver','tel:'],['Message driver','sms:']]){
-    const a=document.createElement('a'); a.href=scheme+phone; a.textContent=label; a.style.cssText='display:inline-block;padding:12px;margin:4px;background:#ffcf24;color:#171717;border-radius:10px'; panel.append(a);
-   }
-  }else{const note=document.createElement('small');note.textContent='Driver contact number not available.';panel.append(note);}
+
  }catch(e){if(!isClosed())details.textContent='Driver details unavailable. Contact AB Ride support.';}
 }
 
@@ -3559,6 +3571,29 @@ function nearbyRefresh(){
 onAuthStateChanged(auth,user=>{if(nearbyStop)nearbyStop();nearbyStop=null;nearbyData=[];nearbyError=false;if(nearbyLayer)nearbyLayer.clearLayers();if(user)nearbyStop=onSnapshot(query(collection(db,'driverAvailability'),where('online','==',true)),snap=>{nearbyData=snap.docs.filter(d=>d.id!==user.uid).map(d=>d.data());nearbyRefresh();},()=>{nearbyError=true;nearbyRefresh();});});
 setInterval(nearbyRefresh,5000);
 el('abTripCard').querySelector('.car').innerHTML='<svg viewBox="0 0 100 55" aria-hidden="true"><ellipse cx="50" cy="47" rx="44" ry="5" fill="#ddd"/><path d="M8 34L17 28 30 13Q34 9 43 9H65L82 28 92 32 95 43H5Z" fill="#ffcf24" stroke="#171717" stroke-width="2"/><path d="M24 27L35 14H48V27ZM53 14H64L76 27H53Z" fill="#333"/><rect x="44" y="4" width="16" height="6" rx="2" fill="#171717"/><circle cx="24" cy="43" r="9" fill="#171717"/><circle cx="77" cy="43" r="9" fill="#171717"/><circle cx="24" cy="43" r="4" fill="#aaa"/><circle cx="77" cy="43" r="4" fill="#aaa"/></svg>';
+
+
+// V9 passenger status and contact validation
+function abUpdateBookingStatus(){
+ const accepted=abPassengerActive.filter(d=>d.data().status==='Accepted').length;
+ const pending=abPassengerActive.length-accepted;
+ el('bookingStatus').textContent=accepted||pending ? [accepted?`🚕 ${accepted===1?'Driver accepted your ride':accepted+' accepted rides'}`:'',pending?`🔎 ${pending===1?'Waiting for a driver':pending+' pending rides'}`:''].filter(Boolean).join(' • ')+' — see My rides below.' : 'No active ride. Ready to book.';
+}
+function abRequirePhone(){
+ if(abPhone && abNormalizePhone(el('abPhoneInput').value)===abPhone && !el('abPhoneSave').disabled)return true;
+ el('abPhoneStatus').textContent='Save your international contact number before requesting or accepting a ride.';
+ abPhoneBox.scrollIntoView({behavior:'smooth',block:'center'});el('abPhoneInput').focus();return false;
+}
+// V8 private contact sharing
+let abPhone='';
+const abPhoneBox=document.createElement('div');
+abPhoneBox.hidden=true;
+abPhoneBox.innerHTML=`<label>My contact number <input id="abPhoneInput" type="tel" autocomplete="tel" placeholder="+233 or +44 followed by number"></label><small>Use international format. Your number is shared with the other party during an accepted ride. Calls, SMS and WhatsApp open external apps.</small><button type="button" id="abPhoneSave">Save contact number</button><p id="abPhoneStatus" role="status"></p>`;
+el('accountPanel').after(abPhoneBox);abPhoneBox.style.cssText='background:white;padding:14px;border-radius:16px;margin:8px 0';
+function abNormalizePhone(v){v=v.trim().replace(/[ ()-]/g,'');return /^\+[1-9][0-9]{7,14}$/.test(v)?v:'';}
+onAuthStateChanged(auth,async user=>{abPhone='';abPhoneBox.hidden=!user;el('abPhoneInput').value='';el('abPhoneStatus').textContent='';if(!user)return;try{const snap=await getDoc(doc(db,'privateContacts',user.uid));if(auth.currentUser?.uid!==user.uid)return;abPhone=abNormalizePhone(snap.data()?.phone||'');el('abPhoneInput').value=abPhone;}catch(e){if(auth.currentUser?.uid===user.uid)el('abPhoneStatus').textContent='Contact loading failed: '+e.code;}});
+el('abPhoneSave').onclick=async()=>{const user=auth.currentUser;const phone=abNormalizePhone(el('abPhoneInput').value);if(!user||!phone){el('abPhoneStatus').textContent='Enter a valid international number beginning with +.';return;}el('abPhoneSave').disabled=true;try{await setDoc(doc(db,'privateContacts',user.uid),{phone});if(auth.currentUser?.uid!==user.uid)return;abPhone=phone;el('abPhoneStatus').textContent='Saved. Used for new bookings or acceptances.';}catch(e){el('abPhoneStatus').textContent='Save failed: '+e.code;}finally{el('abPhoneSave').disabled=false;}};
+function abContactPanel(panel,id,role){const box=document.createElement('div');panel.append(box);box.textContent='Loading '+role+' contact…';const uid=auth.currentUser?.uid;getDoc(doc(db,'rideContacts',id,'parties',role)).then(snap=>{if(!box.isConnected||auth.currentUser?.uid!==uid)return;const phone=abNormalizePhone(snap.data()?.phone||'');box.replaceChildren();if(!phone){box.textContent='No '+role+' contact saved for this ride.';return;}for(const [label,href] of [['📞 Call '+role,'tel:'+phone],['🟢 WhatsApp','https://wa.me/'+phone.slice(1)],['💬 Text message','sms:'+phone]]){const a=document.createElement('a');a.href=href;a.textContent=label;a.style.cssText='display:inline-block;padding:12px;margin:4px;background:#ffcf24;color:#171717;border-radius:10px;font-weight:bold';if(href.startsWith('https:')){a.target='_blank';a.rel='noopener noreferrer';}box.append(a);}}).catch(e=>{if(box.isConnected)box.textContent='Contact unavailable: '+e.code;});}
 
 </script>
 </body>
