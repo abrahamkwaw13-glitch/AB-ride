@@ -22,17 +22,35 @@ small{color:#555}
 article{border-top:1px solid #ddd;padding:12px 0}
 p{overflow-wrap:anywhere}
 [hidden]{display:none!important}
+
+/* AB Ride visual refresh */
+body{background:#eef0f2;font-family:system-ui,-apple-system,sans-serif}
+main{max-width:620px;padding:14px 14px 36px}
+header{background:#171717;color:#ffcf24;padding:24px;border-radius:24px;box-shadow:0 8px 24px #0002}
+header small{color:#ffdf70;letter-spacing:1.4px;font-size:11px;font-weight:700}
+header h1{font-size:38px;letter-spacing:-1.8px;margin:5px 0}
+section{border-radius:22px;padding:20px;box-shadow:0 3px 16px #00000009}
+h2{font-size:24px;letter-spacing:-.7px;margin:0 0 18px}h3{font-size:17px}
+input,select{background:#f4f5f6;border:1px solid #dce0e3;min-height:48px;border-radius:12px;color:#171717}
+label{font-size:14px;font-weight:600}button{border:0;border-radius:12px;min-height:44px;margin:3px 0;padding:12px 15px}button:focus-visible,a:focus-visible{outline:3px solid #977600;outline-offset:3px}
+#authform button[value=login],#booking button[type=submit],#booking button:not([type]){background:#171717;color:white}
+#reset{background:transparent;color:#333;text-decoration:underline;font-size:14px}
+nav{background:white;padding:5px;border-radius:16px;gap:5px}nav button{background:#ffcf24;font-size:14px}
+article{border:1px solid #e3e5e7;border-radius:16px;padding:14px;margin:10px 0;background:#fff}
+#authstatus{font-size:13px;color:#555}#abRouteMap,#gpsMap{overflow:hidden;border-radius:16px!important}
+@media(max-width:360px){main{padding:8px}section{padding:14px}}
+
+/* Map-first layout V2 */
+body{background:#f3f4f5}main{max-width:640px;padding:10px 12px 30px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-radius:18px;margin:0 0 10px}header h1{font-size:29px;margin:0}header small{font-size:10px}header .tagline{font-size:12px;color:#fff}#accountPanel{padding:12px 16px}#accountPanel.signed h2{display:none}#accountPanel.signed #authstatus{margin:0;font-size:12px}#accountPanel.signed #logout{float:right;background:#eee;font-size:12px;min-height:34px;padding:6px 12px}#accountPanel.signed{display:flow-root}#navigation{margin:8px 0;position:sticky;top:0;z-index:500;box-shadow:0 3px 12px #0001}#navigation button{background:#f2f3f4}#navigation button[aria-current=true]{background:#171717;color:#ffcf24}#passenger{padding:0;overflow:hidden}#passenger>h2{padding:18px 18px 0;margin-bottom:10px}#booking{padding:0 16px 16px}#booking>button[type=submit],#booking>button:not([type]){width:100%;font-size:17px;background:#171717;color:white}#booking label{font-size:12px;color:#555}#booking input,#booking select{font-size:16px}#passenger>h3,#bookingStatus,#myrides{margin-left:16px;margin-right:16px}#abMapHome{background:#e5e9e5;position:relative;padding:0 0 8px}#abMapHome h3{margin:0;padding:12px 16px;font-size:15px}#abMapHome #abRouteMap{height:300px!important;margin:0!important;border-radius:0!important;z-index:1}#abMapHome button{margin:8px 16px 0}#abRouteControls{font-size:14px}#abRouteControls button{font-size:13px}#abRouteControls p{margin:8px 0}#abMapHome .maphint{display:block;padding:8px 16px 0;font-size:12px}#abMapHome #abOpenMap{background:#171717;color:#fff}#abMapHome #abOpenMap[hidden]{display:none!important}#abMapHome .leaflet-container{font:12px system-ui}#gpsMap{max-height:160px}#myrides article{font-size:14px}main>p{display:none}#booking #fareTotal{font-size:30px} 
 </style>
 </head>
 <body>
 <main>
 <header>
-<small>🚕 PRESTEA, GHANA</small>
-<h1>AB Ride</h1>
-Your town. Your ride.
+<div><small>PRESTEA, GHANA</small><h1>AB Ride</h1></div><span class="tagline">Your town.<br>Your ride.</span>
 </header>
 
-<section>
+<section id="accountPanel">
 <h2>AB Ride account</h2>
 <form id="authform">
 <label>Name (for registration)
@@ -53,7 +71,7 @@ Your town. Your ride.
 <p id="authstatus">Connecting to Firebase...</p>
 </section>
 
-<p>AB Ride online booking and dispatch test.</p>
+<p>AB Ride • Your local taxi service in Prestea.</p>
 
 <nav id="navigation" hidden>
 <button id="passengerTab">Passenger</button>
@@ -62,7 +80,8 @@ Your town. Your ride.
 </nav>
 
 <section id="passenger" hidden>
-<h2>Book a taxi</h2>
+<div id="abMapHome"><h3>Explore your pickup area</h3><span class="maphint">Map loads when you sign in. Select locations using the booking controls.</span></div>
+<h2>Where to?</h2>
 <form id="booking">
 <label>Pickup landmark
 <input name="pickup" required maxlength="200" placeholder="Prestea Market">
@@ -3411,6 +3430,29 @@ abPaymentNote.textContent =
 abPaymentSelect.after(abPaymentNote);
 
 // END AB RIDE PAYMENT OPTIONS
+
+// Map-first presentation: reuse the existing interactive route map.
+const abHome = el('abMapHome');
+const abHomeMap = el('abRouteMap');
+abHome.append(abHomeMap);
+const abHomeOpen = document.createElement('button');
+abHomeOpen.type = 'button'; abHomeOpen.textContent = 'Open map / retry';
+abHomeOpen.onclick = () => el('abOpenMap').click();
+abHome.append(abHomeOpen);
+function abRefreshHome(){
+  el('accountPanel').classList.toggle('signed', !!auth.currentUser);
+  for(const [tab, panel] of [['passengerTab','passenger'],['driverTab','driver'],['adminTab','admin']]){
+    el(tab).setAttribute('aria-current', String(!el(panel).hidden));
+  }
+  if(auth.currentUser && !el('passenger').hidden){
+    if(!abRouteMap && !el('abOpenMap').disabled) el('abOpenMap').click();
+    if(abRouteMap) abRouteMap.invalidateSize();
+  }
+}
+const abHomeObserver = new MutationObserver(abRefreshHome);
+for(const id of ['passenger','driver','admin','authform']) abHomeObserver.observe(el(id),{attributes:true,attributeFilter:['hidden']});
+abRefreshHome();
+
 </script>
 </body>
 </html>
