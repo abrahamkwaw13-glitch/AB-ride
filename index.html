@@ -42,6 +42,9 @@ article{border:1px solid #e3e5e7;border-radius:16px;padding:14px;margin:10px 0;b
 
 /* Map-first layout V2 */
 body{background:#f3f4f5}main{max-width:640px;padding:10px 12px 30px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-radius:18px;margin:0 0 10px}header h1{font-size:29px;margin:0}header small{font-size:10px}header .tagline{font-size:12px;color:#fff}#accountPanel{padding:12px 16px}#accountPanel.signed h2{display:none}#accountPanel.signed #authstatus{margin:0;font-size:12px}#accountPanel.signed #logout{float:right;background:#eee;font-size:12px;min-height:34px;padding:6px 12px}#accountPanel.signed{display:flow-root}#navigation{margin:8px 0;position:sticky;top:0;z-index:500;box-shadow:0 3px 12px #0001}#navigation button{background:#f2f3f4}#navigation button[aria-current=true]{background:#171717;color:#ffcf24}#passenger{padding:0;overflow:hidden}#passenger>h2{padding:18px 18px 0;margin-bottom:10px}#booking{padding:0 16px 16px}#booking>button[type=submit],#booking>button:not([type]){width:100%;font-size:17px;background:#171717;color:white}#booking label{font-size:12px;color:#555}#booking input,#booking select{font-size:16px}#passenger>h3,#bookingStatus,#myrides{margin-left:16px;margin-right:16px}#abMapHome{background:#e5e9e5;position:relative;padding:0 0 8px}#abMapHome h3{margin:0;padding:12px 16px;font-size:15px}#abMapHome #abRouteMap{height:300px!important;margin:0!important;border-radius:0!important;z-index:1}#abMapHome button{margin:8px 16px 0}#abRouteControls{font-size:14px}#abRouteControls button{font-size:13px}#abRouteControls p{margin:8px 0}#abMapHome .maphint{display:block;padding:8px 16px 0;font-size:12px}#abMapHome #abOpenMap{background:#171717;color:#fff}#abMapHome #abOpenMap[hidden]{display:none!important}#abMapHome .leaflet-container{font:12px system-ui}#gpsMap{max-height:160px}#myrides article{font-size:14px}main>p{display:none}#booking #fareTotal{font-size:30px} 
+
+/* V3 passenger booking sheet */
+#abMapHome #abRouteMap{height:clamp(260px,40vh,420px)!important}#abMapHome>h3,#abMapHome>.maphint{display:none}#abMapHome{padding-bottom:0}#abMapHome>button{font-size:12px;margin:5px 12px}#passenger>h2{font-size:25px}#booking{padding:0 16px 18px}#abTripCard{border:2px solid #171717;border-radius:18px;padding:15px;display:flex;align-items:center;gap:12px;margin:14px 0;background:white}#abTripCard .car{font-size:40px}#abTripCard strong{font-size:19px}#abTripCard small{display:block;margin-top:5px}#abTripPrice{margin-left:auto;font-size:21px;font-weight:800;white-space:nowrap}#abRequestDock{position:sticky;bottom:0;background:white;padding:10px 0 max(10px,env(safe-area-inset-bottom));z-index:450;box-shadow:0 -6px 16px #fff}#abRequestDock button{width:100%;background:#171717;color:#ffcf24;font-size:18px;min-height:54px}#abTripReview{margin-top:18px;border-top:1px solid #ddd;padding-top:14px}#abTripReview h3{font-size:22px;margin:0}#abTripReview p{font-size:13px;color:#555}#abRouteControls{background:#f5f6f7;padding:10px;border-radius:12px}#abRouteControls button{margin:4px}#abFareDetails{margin:10px 0}#abFareDetails summary{font-size:14px;font-weight:600;cursor:pointer}#bookingStatus{font-weight:600}#passenger{overflow:visible}#abMapHome{overflow:hidden;border-radius:22px 22px 0 0}
 </style>
 </head>
 <body>
@@ -3452,6 +3455,41 @@ function abRefreshHome(){
 const abHomeObserver = new MutationObserver(abRefreshHome);
 for(const id of ['passenger','driver','admin','authform']) abHomeObserver.observe(el(id),{attributes:true,attributeFilter:['hidden']});
 abRefreshHome();
+
+
+// V3: reuse existing booking, route and payment handlers without changing Firestore schema.
+const abV3Submit = gpsForm.querySelector('button:not([type="button"])');
+const abV3Review = document.createElement('div');
+abV3Review.id='abTripReview';
+abV3Review.innerHTML=`<h3>Choose your trip</h3><div id="abTripCard"><span class="car" aria-hidden="true">🚕</span><div><strong>AB Taxi</strong><small>Standard local taxi</small><small id="abTripTime">Journey time not calculated</small></div><span id="abTripPrice">GH₵ —</span></div><p>Estimated fare only. Driver arrival time is not yet available.</p>`;
+const abV3PaymentLabel=abPaymentSelect.closest('label');
+abV3PaymentLabel.before(abV3Review);
+const abV3Details=document.createElement('details'); abV3Details.id='abFareDetails';
+const abV3Summary=document.createElement('summary'); abV3Summary.textContent='Fare calculation / manual distance';
+farePanel.before(abV3Details); abV3Details.append(abV3Summary,farePanel);
+const abV3Dock=document.createElement('div'); abV3Dock.id='abRequestDock';
+abV3Submit.before(abV3Dock); abV3Dock.append(abV3Submit); abV3Submit.textContent='Request driver';
+function abV3Refresh(){
+ const price=el('fareTotal').textContent;
+ el('abTripPrice').textContent=price;
+ const msg=el('abRouteMessage').textContent;
+ const match=msg.match(/Estimated journey:\s*(\d+) minutes/);
+ el('abTripTime').textContent=match ? match[1]+' min estimated journey' : 'Journey time not calculated';
+}
+const abV3Observer=new MutationObserver(abV3Refresh);
+for(const id of ['fareTotal','abRouteMessage']) abV3Observer.observe(el(id),{childList:true,characterData:true,subtree:true});
+abV3Refresh();
+const abV3OriginalSubmit=gpsForm.onsubmit;
+gpsForm.onsubmit=async function(e){
+ e.preventDefault();
+ if(abV3Submit.disabled || !auth.currentUser)return;
+ const distance=Number(el('fareDistance').value);
+ if(!Number.isFinite(distance)||distance<0.1||distance>500){
+  abV3Details.open=true; el('bookingStatus').textContent='Calculate your journey or enter an estimated distance before requesting a driver.'; el('fareDistance').focus(); return;
+ }
+ if(!confirm('Request an AB Taxi?\nEstimated fare: '+el('fareTotal').textContent+'\nPayment: '+abPaymentSelect.value+'\nFinal fare is not confirmed.'))return;
+ await abV3OriginalSubmit.call(this,e);
+};
 
 </script>
 </body>
