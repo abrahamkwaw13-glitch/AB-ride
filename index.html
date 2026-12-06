@@ -101,7 +101,7 @@ body{background:#f3f4f5}main{max-width:640px;padding:10px 12px 30px}header{displ
 <select name="payment"><option>Cash</option></select>
 </label>
 <p>Example fare: GH₵15 (not a real quote)</p>
-<button>Request ride</button>
+<button type="submit">Request ride</button>
 </form>
 <p id="bookingStatus"></p>
 <h3>My rides</h3>
@@ -380,9 +380,14 @@ where('passengerId','==',user.uid)),
 snapshot=>{
 const box=el('myrides');
 box.replaceChildren();
-snapshot.forEach(d=>{
+const sorted=[...snapshot.docs].sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0));
+sorted.forEach(d=>{
 const r=d.data();
-item(box,r.pickup+' → '+r.destination+' • '+(r.status==='Requested'?'🔎 Searching for a driver…':r.status));
+const labels={Requested:'🔎 Searching for a driver…',Accepted:'🚕 Driver accepted',Completed:'Completed',Cancelled:'Cancelled'};
+const row=item(box,r.pickup+' → '+r.destination+' • '+(labels[r.status]||r.status));
+const date=document.createElement('small');
+date.textContent=r.createdAt?.toDate?.().toLocaleString()||'Date unavailable';
+row.append(date);
 });
 if(snapshot.empty)box.textContent='No rides yet.';
 },
@@ -422,7 +427,7 @@ const data=new FormData(form);
 const pickup=data.get('pickup').trim();
 const destination=data.get('destination').trim();
 if(!pickup||!destination)return;
-const button=form.querySelector('button');
+const button=form.querySelector('button[type=submit]');
 button.disabled=true;
 el('bookingStatus').textContent='Sending ride request...';
 try{
@@ -780,12 +785,12 @@ gpsForm.onsubmit = async e=>{
   if(!pickup || !destination)return;
 
   const button = gpsForm.querySelector(
-    'button:not([type="button"])'
+    'button[type="submit"]'
   );
 
   if(button.disabled)return;
 
-  const location = abPickup ? {latitude:abPickup[0],longitude:abPickup[1],accuracy:0} : pickupGPS ? {...pickupGPS} : null;
+  const location = abPickup ? {latitude:abPickup[0],longitude:abPickup[1],accuracy:pickupGPS && abPickup[0]===pickupGPS.latitude && abPickup[1]===pickupGPS.longitude ? pickupGPS.accuracy : 0} : pickupGPS ? {...pickupGPS} : null;
 
   button.disabled = true;
   el('gpsButton').disabled = true;
@@ -1207,7 +1212,7 @@ startDispatch = function(user){
       if(!active.length) abAutoRide=null;
       if(!snapshot.metadata.fromCache && active.length===1 && !liveRide && !document.hidden && abAutoRide!==active[0].id){
         abAutoRide=active[0].id;
-        abStartLive(true);
+        abStartLive();
       }
     },
 
@@ -1488,7 +1493,7 @@ document.addEventListener(
       stopLiveTracking();
       abAutoRide=null;
     }else if(!document.hidden && !livePanel.hidden && !liveRide && !abAutoRide && el('liveRideSelect').options.length===1 && auth.currentUser){
-      abAutoRide=el('liveRideSelect').value;abStartLive(true);
+      abAutoRide=el('liveRideSelect').value;abStartLive();
     }
   }
 );
@@ -2899,99 +2904,6 @@ document.addEventListener(
 const abAvailabilityPreviousLogout =
   el('logout').onclick;
 
-el('logout').onclick = async()=>{
-
-  el('logout').disabled = true;
-
-  try{
-
-    await Promise.race([
-      abStopAvailability(),
-      new Promise(resolve=>
-        setTimeout(resolve,3000)
-      )
-    ]);
-
-    await abAvailabilityPreviousLogout();
-// AB RIDE SEPARATE APP INTERFACES
-
-const abAppMode = new URLSearchParams(
-  window.location.search
-).get('mode');
-
-const abOriginalShow = show;
-
-show = function(id){
-
-  if(abAppMode === 'passenger'){
-    id = 'passenger';
-  }
-
-  if(abAppMode === 'driver'){
-    id = 'driver';
-  }
-
-  if(abAppMode === 'admin'){
-    id = 'admin';
-  }
-
-  abOriginalShow(id);
-};
-
-const abModeSession = startSession;
-
-startSession = function(user){
-
-  abModeSession(user);
-
-  if(abAppMode === 'passenger'){
-
-    el('navigation').hidden = true;
-
-    document.querySelector('header h1')
-      .textContent = 'AB Ride';
-
-    document.title = 'AB Ride Passenger';
-
-    show('passenger');
-
-  }else if(abAppMode === 'driver'){
-
-    el('navigation').hidden = true;
-
-    document.querySelector('header h1')
-      .textContent = 'AB Ride Driver';
-
-    document.title = 'AB Ride Driver';
-
-    show('driver');
-
-    abRefreshOnlineButtons();
-
-  }else if(abAppMode === 'admin'){
-
-    el('navigation').hidden = true;
-
-    if(user.uid === adminUID){
-
-      show('admin');
-
-    }else{
-
-      status('Admin access is restricted.');
-    }
-  }
-};
-
-// END AB RIDE SEPARATE APP INTERFACES
-  }finally{
-
-    el('logout').disabled = false;
-  }
-};
-
-abRefreshOnlineButtons();
-
 // END AB RIDE DRIVER ONLINE AND OFFLINE
 // AB RIDE INTERFACE FIX
 
@@ -3499,7 +3411,7 @@ abRefreshHome();
 
 
 // V3: reuse existing booking, route and payment handlers without changing Firestore schema.
-const abV3Submit = gpsForm.querySelector('button:not([type="button"])');
+const abV3Submit = gpsForm.querySelector('button[type="submit"]');
 const abV3Review = document.createElement('div');
 abV3Review.id='abTripReview';
 abV3Review.innerHTML=`<h3>Choose your trip</h3><div id="abTripCard"><span class="car" aria-hidden="true">🚕</span><div><strong>AB Taxi</strong><small>Standard local taxi</small><small id="abTripTime">Journey time not calculated</small></div><span id="abTripPrice">GH₵ —</span></div><p>Estimated fare only. Driver arrival time is not yet available.</p>`;
@@ -3536,7 +3448,7 @@ gpsForm.onsubmit=async function(e){
 // V3 booking experience upgrade
 import {runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 async function abClaimRide(id,uid){
- if(auth.currentUser?.uid!==uid || !abCanGoOnline())throw Error('Driver is not available');
+ if(auth.currentUser?.uid!==uid || !abCanGoOnline() || abAvailableUID!==uid || !el('abOnlineStatus').textContent.startsWith('🟢 Online'))throw Error('Driver is not available');
  await runTransaction(db,async tx=>{
   const ref=doc(db,'rides',id), snap=await tx.get(ref);
   if(!snap.exists() || snap.data().status!=='Requested' || snap.data().driverId || snap.data().passengerId===uid)throw Error('Ride no longer available');
