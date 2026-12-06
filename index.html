@@ -234,16 +234,19 @@ parent.appendChild(box);
 return box;
 }
 
+let abAcceptPending=false;
 function action(box,label,work,uid){
 const button=document.createElement('button');
 button.textContent=label;
 button.onclick=async()=>{
 if(auth.currentUser?.uid!==uid)return;
-if(!confirm(label+'?'))return;
+if(label==='Accept ride' && (!abCanGoOnline() || !abAvailableUID || abAcceptPending)){alert('Go online and finish your current ride first.');return;}
+if(!confirm(label==='Accept ride'?'Accept ride and share your live GPS with the passenger?':label+'?'))return;
+if(label==='Accept ride')abAcceptPending=true;
 button.disabled=true;
 try{await work();}
 catch(e){alert('Action failed: '+(e.code||e.message));}
-finally{button.disabled=false;}
+finally{button.disabled=false;if(label==='Accept ride')abAcceptPending=false;}
 };
 box.appendChild(button);
 }
@@ -374,7 +377,7 @@ const box=el('myrides');
 box.replaceChildren();
 snapshot.forEach(d=>{
 const r=d.data();
-item(box,r.pickup+' → '+r.destination+' • '+r.status);
+item(box,r.pickup+' → '+r.destination+' • '+(r.status==='Requested'?'🔎 Searching for a driver…':r.status));
 });
 if(snapshot.empty)box.textContent='No rides yet.';
 },
@@ -478,11 +481,7 @@ const r=d.data();
 if(r.passengerId===user.uid||r.driverId)return;
 count++;
 const row=item(box,r.pickup+' → '+r.destination+' • '+r.status);
-action(row,'Accept ride',()=>updateDoc(
-doc(db,'rides',d.id),{
-status:'Accepted',
-driverId:user.uid
-}),user.uid);
+action(row,'Accept ride',()=>abClaimRide(d.id,user.uid),user.uid);
 });
 if(!count)box.textContent='No rides available.';
 },
@@ -780,8 +779,7 @@ gpsForm.onsubmit = async e=>{
 
   if(button.disabled)return;
 
-  const location = pickupGPS ?
-    {...pickupGPS} : null;
+  const location = abPickup ? {latitude:abPickup[0],longitude:abPickup[1],accuracy:0} : pickupGPS ? {...pickupGPS} : null;
 
   button.disabled = true;
   el('gpsButton').disabled = true;
@@ -1050,7 +1048,7 @@ el('liveStop').onclick = ()=>{
   stopLiveTracking();
 };
 
-el('liveStart').onclick = async()=>{
+async function abStartLive(automatic=false){
 
   const user = auth.currentUser;
   const rideId = el('liveRideSelect').value;
@@ -1063,9 +1061,7 @@ el('liveStart').onclick = async()=>{
     return;
   }
 
-  if(!confirm(
-    'Share your live GPS location with this passenger during the ride?'
-  ))return;
+  if(!automatic && !confirm('Share your live GPS location with this passenger during the ride?'))return;
 
   stopLiveTracking(false);
 
@@ -1153,6 +1149,8 @@ el('liveStart').onclick = async()=>{
   );
 };
 
+el('liveStart').onclick = ()=>abStartLive();
+let abAutoRide = null;
 const livePreviousDispatch = startDispatch;
 
 startDispatch = function(user){
@@ -1198,6 +1196,11 @@ startDispatch = function(user){
       }
 
       livePanel.hidden = active.length===0;
+      if(!active.length) abAutoRide=null;
+      if(!snapshot.metadata.fromCache && active.length===1 && !liveRide && !document.hidden && abAutoRide!==active[0].id){
+        abAutoRide=active[0].id;
+        abStartLive(true);
+      }
     },
 
     error=>{
@@ -1220,6 +1223,7 @@ const livePreviousClearDispatch = clearDispatch;
 clearDispatch = function(){
 
   stopLiveTracking();
+  abAutoRide=null;
   livePanel.hidden = true;
 
   livePreviousClearDispatch();
@@ -1236,7 +1240,8 @@ clearSession = function(){
 const passengerLivePanel =
   document.createElement('div');
 
-el('myrides').after(passengerLivePanel);
+el('booking').before(passengerLivePanel);
+passengerLivePanel.style.cssText='margin:12px 16px;';
 
 const livePreviousSession = startSession;
 
@@ -1269,7 +1274,7 @@ startSession = function(user){
           document.createElement('h3');
 
         heading.textContent =
-          '🚕 Track your taxi';
+          '🚕 Driver accepted — track your taxi';
 
         const route =
           document.createElement('p');
@@ -1290,9 +1295,8 @@ startSession = function(user){
         mapBox.style.borderRadius = '12px';
         mapBox.hidden = true;
 
-        panel.append(
-          heading,route,message,mapBox
-        );
+        panel.append(heading,route,message,mapBox);
+        abDriverDetails(panel,ride.driverId,()=>closed);
 
         passengerLivePanel.appendChild(panel);
 
@@ -1300,7 +1304,10 @@ startSession = function(user){
         let marker = null;
         let latest = null;
         let closed = false;
+        let arrivalNotified=false;
         let revision = 0;
+        let pickupPoint=null, pickupMarker=null, line=null;
+        getDoc(doc(db,'rideLocations',d.id)).then(s=>{const v=s.data(); if(!closed && v && Number.isFinite(v.latitude) && Number.isFinite(v.longitude)) pickupPoint=[v.latitude,v.longitude];}).catch(()=>{});
 
         function refreshStatus(){
 
@@ -1321,6 +1328,11 @@ startSession = function(user){
               '🟢 Driver location updated '+ 
               Math.max(0,Math.floor(age/1000))+
               ' seconds ago.';
+            if(pickupPoint && map){
+              const metres=map.distance(pickupPoint,[latest.latitude,latest.longitude]);
+              if(metres<=75 && latest.accuracy<=50){message.textContent='📍 Your taxi appears to have arrived near the pickup point.'; if(!arrivalNotified){arrivalNotified=true; if(navigator.vibrate)navigator.vibrate(250);}}
+              else message.textContent+=' • '+(metres/1000).toFixed(2)+' km straight-line distance to pickup • Approx. '+Math.max(1,Math.ceil(metres/1000/20*60))+' min to pickup (rough estimate, not road ETA).';
+            }
           }
 
           if(map)map.invalidateSize();
@@ -1333,7 +1345,7 @@ startSession = function(user){
           if(map){
             map.remove();
             map = null;
-            marker = null;
+            marker = null; pickupMarker=null; line=null;
           }
 
           mapBox.hidden = true;
@@ -1397,6 +1409,7 @@ startSession = function(user){
                 marker = L.marker(point)
                   .addTo(map)
                   .bindPopup('Your taxi');
+                marker.setIcon(L.divIcon({html:'🚕',className:'abTaxiMarker',iconSize:[32,32]}));
 
               }else{
 
@@ -1404,6 +1417,12 @@ startSession = function(user){
                 map.panTo(point);
               }
 
+              if(pickupPoint){
+                if(!pickupMarker) pickupMarker=L.circleMarker(pickupPoint,{color:'#2563eb',radius:8}).addTo(map).bindPopup('Pickup');
+                if(!line) line=L.polyline([point,pickupPoint],{dashArray:'6 8'}).addTo(map);
+                else line.setLatLngs([point,pickupPoint]);
+                map.fitBounds([point,pickupPoint],{padding:[25,25],maxZoom:16});
+              }
               map.invalidateSize();
 
             }catch(error){
@@ -1454,6 +1473,9 @@ document.addEventListener(
 
     if(document.hidden && liveRide){
       stopLiveTracking();
+      abAutoRide=null;
+    }else if(!document.hidden && !livePanel.hidden && !liveRide && !abAutoRide && el('liveRideSelect').options.length===1 && auth.currentUser){
+      abAutoRide=el('liveRideSelect').value;abStartLive(true);
     }
   }
 );
@@ -3068,6 +3090,9 @@ let abAlertStop = null;
 let abAlertUID = null;
 let abAlertSeen = new Set();
 let abAlertReady = false;
+let abAlarmTimer=null;
+function abStopAlarm(){clearInterval(abAlarmTimer);abAlarmTimer=null;}
+function abStartAlarm(){if(abAlarmTimer!==null)return;abPlayRideSound();abAlarmTimer=setInterval(()=>{if(document.hidden || abAlertPanel.hidden || !abCanGoOnline())abStopAlarm();else abPlayRideSound();},2500);}
 
 function abPlayRideSound(){
 
@@ -3125,6 +3150,7 @@ el('abGoOnline').addEventListener(
 );
 
 function abClearRideAlerts(){
+  abStopAlarm();
 
   if(abAlertStop){
     abAlertStop();
@@ -3179,7 +3205,7 @@ function abCheckRideAlerts(){
          !abCanGoOnline())return;
 
       if(snapshot.metadata.fromCache){
-
+        abStopAlarm();
         abAlertPanel.hidden = true;
         return;
       }
@@ -3201,7 +3227,7 @@ function abCheckRideAlerts(){
       );
 
       if(!rides.length){
-
+        abStopAlarm();
         abAlertPanel.hidden = true;
         abAlertReady = true;
         return;
@@ -3218,9 +3244,7 @@ function abCheckRideAlerts(){
 
       abAlertPanel.hidden = false;
 
-      if(newRides.length){
-        abPlayRideSound();
-      }
+      abStartAlarm();
 
       abAlertReady = true;
     },
@@ -3236,6 +3260,10 @@ function abCheckRideAlerts(){
   );
 }
 
+const abSoundButton=document.createElement('button');
+abSoundButton.type='button';abSoundButton.textContent='🔊 Enable / test alarm';
+abAvailabilityPanel.append(abSoundButton);
+abSoundButton.onclick=async()=>{try{const A=window.AudioContext||window.webkitAudioContext;if(!A)throw Error('Audio unavailable');if(!abAlertAudio)abAlertAudio=new A();await abAlertAudio.resume();abPlayRideSound();}catch(e){alert('Sound unavailable: '+e.message);}};
 el('abViewRequest').onclick = ()=>{
 
   el('available').scrollIntoView({
@@ -3490,6 +3518,33 @@ gpsForm.onsubmit=async function(e){
  if(!confirm('Request an AB Taxi?\nEstimated fare: '+el('fareTotal').textContent+'\nPayment: '+abPaymentSelect.value+'\nFinal fare is not confirmed.'))return;
  await abV3OriginalSubmit.call(this,e);
 };
+
+
+// V3 booking experience upgrade
+import {runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+async function abClaimRide(id,uid){
+ if(auth.currentUser?.uid!==uid || !abCanGoOnline())throw Error('Driver is not available');
+ await runTransaction(db,async tx=>{
+  const ref=doc(db,'rides',id), snap=await tx.get(ref);
+  if(!snap.exists() || snap.data().status!=='Requested' || snap.data().driverId || snap.data().passengerId===uid)throw Error('Ride no longer available');
+  tx.update(ref,{status:'Accepted',driverId:uid});
+ });
+}
+async function abDriverDetails(panel,uid,isClosed){
+ const details=document.createElement('p'); details.textContent='Loading driver details…'; panel.append(details);
+ try{
+  const snap=await getDoc(doc(db,'drivers',uid));
+  if(isClosed())return;
+  if(!snap.exists())throw Error('Unavailable');
+  const d=snap.data(); details.textContent='Driver: '+(d.name||'Unavailable')+' • Vehicle: '+(d.plate||'Unavailable');
+  const phone=String(d.phone||'').trim();
+  if(/^\+?[0-9]{7,15}$/.test(phone)){
+   for(const [label,scheme] of [['Call driver','tel:'],['Message driver','sms:']]){
+    const a=document.createElement('a'); a.href=scheme+phone; a.textContent=label; a.style.cssText='display:inline-block;padding:12px;margin:4px;background:#ffcf24;color:#171717;border-radius:10px'; panel.append(a);
+   }
+  }else{const note=document.createElement('small');note.textContent='Driver contact number not available.';panel.append(note);}
+ }catch(e){if(!isClosed())details.textContent='Driver details unavailable. Contact AB Ride support.';}
+}
 
 </script>
 </body>
