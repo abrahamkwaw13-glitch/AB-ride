@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AB Ride</title>
+<!-- V10 booking diagnostics and validation fix -->
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}
@@ -398,7 +399,7 @@ if(r.status==='Accepted' && r.driverId) abContactPanel(row,d.id,'driver');
 });
 if(snapshot.empty)box.textContent='No rides yet.';
 },
-e=>{abPassengerReady=false;el('myrides').textContent='History error: '+e.code;},stops,true
+e=>{abPassengerReady=false;el('myrides').textContent='History error: '+e.code;el('bookingStatus').textContent='Booking unavailable: ride history connection failed ('+e.code+').';},stops,true
 );
 
 watch(doc(db,'drivers',user.uid),snap=>{
@@ -790,7 +791,7 @@ gpsForm.onsubmit = async e=>{
   const pickup = data.get('pickup').trim();
   const destination = data.get('destination').trim();
 
-  if(!pickup || !destination)return;
+  if(!pickup || !destination){el('bookingStatus').textContent='Enter both pickup and destination.';return;}
 
   const button = gpsForm.querySelector(
     'button[type="submit"]'
@@ -3442,13 +3443,17 @@ function abV3Refresh(){
 const abV3Observer=new MutationObserver(abV3Refresh);
 for(const id of ['fareTotal','abRouteMessage']) abV3Observer.observe(el(id),{childList:true,characterData:true,subtree:true});
 abV3Refresh();
+gpsForm.noValidate=true;
+el('bookingStatus').setAttribute('role','status');
 const abV3OriginalSubmit=gpsForm.onsubmit;
 gpsForm.onsubmit=async function(e){
  e.preventDefault();
  if(abV3Submit.disabled || !auth.currentUser || abBookingPending)return;
+ const pickup=gpsForm.elements.pickup.value.trim(), destination=gpsForm.elements.destination.value.trim();
+ if(!pickup || !destination || pickup.length>200 || destination.length>200){el('bookingStatus').textContent='Enter pickup and destination addresses of 1–200 characters each.';const field=!pickup||pickup.length>200?gpsForm.elements.pickup:gpsForm.elements.destination;field.scrollIntoView({block:'center'});field.focus();return;}
  if(!abPassengerReady){el('bookingStatus').textContent='Checking existing rides. Please wait for connection.';return;}
  if(abPassengerActive.length){abUpdateBookingStatus();return;}
- if(!abRequirePhone())return;
+ if(!abRequirePhone()){el('bookingStatus').textContent='Save your contact number before requesting a driver.';return;}
  const distance=Number(el('fareDistance').value);
  if(!Number.isFinite(distance)||distance<0.1||distance>500){
   abV3Details.open=true; el('bookingStatus').textContent='Calculate your journey or enter an estimated distance before requesting a driver.'; el('fareDistance').focus(); return;
@@ -3575,6 +3580,8 @@ el('abTripCard').querySelector('.car').innerHTML='<svg viewBox="0 0 100 55" aria
 
 // V9 passenger status and contact validation
 function abUpdateBookingStatus(){
+ if(abBookingPending && !abPassengerActive.length)return;
+ if(!abPassengerActive.length && /^(Booking failed|Enter |Calculate |Checking )/.test(el('bookingStatus').textContent))return;
  const accepted=abPassengerActive.filter(d=>d.data().status==='Accepted').length;
  const pending=abPassengerActive.length-accepted;
  el('bookingStatus').textContent=accepted||pending ? [accepted?`🚕 ${accepted===1?'Driver accepted your ride':accepted+' accepted rides'}`:'',pending?`🔎 ${pending===1?'Waiting for a driver':pending+' pending rides'}`:''].filter(Boolean).join(' • ')+' — see My rides below.' : 'No active ride. Ready to book.';
