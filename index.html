@@ -2206,12 +2206,12 @@ abSearchPanel.style.cssText =
 
 abSearchPanel.innerHTML = `
 <button type="button" id="abFindDestination"
-style="width:100%">
+hidden style="display:none">
 🔍 Find destination and fare
 </button>
 
 <p id="abSearchStatus" role="status">
-Enter your destination above.
+Enter your destination, then tap Done or leave the field.
 </p>
 
 <div id="abSearchResults"></div>
@@ -2242,7 +2242,7 @@ function abCancelSearch(){
   el('abFindDestination').disabled = false;
 
   el('abSearchStatus').textContent =
-    'Enter your destination above.';
+    'Enter your destination, then tap Done or leave the field.';
 }
 
 abDestinationInput.addEventListener(
@@ -2434,14 +2434,16 @@ el('abFindDestination').onclick = async()=>{
           {padding:[25,25]}
         );
 
+        ab12Editing=false;
         await el('abCalculateRoute').onclick();
+        ab12Refresh();
 
         if(!valid())return;
 
         el('abSearchStatus').textContent =
           abRouteLine
           ? 'Journey calculated. See your fare below.'
-          : 'Destination selected. Use Calculate distance and fare.';
+          : 'Route not calculated. Retry using the map controls.';
 
       };
 
@@ -2481,6 +2483,30 @@ farePanel.querySelector('small').textContent =
 
 el('abOpenMap').textContent =
   'Choose locations manually';
+
+// V14: search only after committed text, not on every keystroke.
+abDestinationInput.setAttribute('enterkeyhint','search');
+let ab14Timer;
+function ab14Search(){
+  if(!auth.currentUser || el('passenger').hidden || el('abFindDestination').disabled)return;
+  if(abDestinationInput.value.trim().length<3)return;
+  if(abRouteLine && abDestination)return;
+  const delay=Math.max(0,1500-(Date.now()-abLastSearch));
+  const version=abSearchVersion;
+  clearTimeout(ab14Timer);
+  ab14Timer=setTimeout(()=>{
+    if(version!==abSearchVersion || !auth.currentUser || el('passenger').hidden || el('abFindDestination').disabled)return;
+    el('abFindDestination').onclick();
+  },delay+10);
+}
+abDestinationInput.addEventListener('change',ab14Search);
+abDestinationInput.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && !e.isComposing){e.preventDefault();ab14Search();}
+});
+// Allow retry after declined consent or a failed search without a fare button.
+abDestinationInput.addEventListener('blur',()=>{
+  if(!abSearchController && !el('abSearchResults').children.length)ab14Search();
+});
 
 // END AB RIDE EASY DESTINATION SEARCH
 
