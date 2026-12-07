@@ -71,6 +71,12 @@ body:has(#passenger:not([hidden])) main{padding-bottom:100px}
 #abV11Live article>div.leaflet-container{height:clamp(340px,52dvh,580px)!important}
 #abV11ETA{font-size:13px;color:#555;margin:8px 0}
 
+
+/* V12 full-screen passenger experience */
+body.ab12map main{padding:0;max-width:640px}body.ab12map header,body.ab12map #accountPanel,body.ab12map #navigation,body.ab12map #ab12Account,body.ab12map #ab12Road{display:none!important}
+body.ab12map #passenger{margin:0;border-radius:0;height:100dvh;overflow:hidden;background:#e5e9e5}
+body.ab12map #abMapHome{position:absolute;inset:0 0 42%;border-radius:0;overflow:hidden}body.ab12map #abMapHome #abRouteMap{height:100%!important;width:100%;border-radius:0!important}body.ab12map #abMapHome>button{position:absolute;bottom:26px;right:4px;z-index:410;background:white}body.ab12map #abNearbyStatus{position:absolute;bottom:0;left:0;z-index:410;background:#fffffff0;padding:5px 10px;max-width:75%}
+body.ab12map #passenger>h2,body.ab12map #passenger>h3,body.ab12map #myrides{display:none}body.ab12map #booking{position:absolute;inset:53% 0 0;background:white;border-radius:26px 26px 0 0;z-index:420;padding:20px 16px 150px;overflow:auto;box-shadow:0 -4px 20px #0002}body.ab12map.ab12expanded #booking{top:25%}body.ab12map #bookingStatus{position:fixed;bottom:75px;left:0;right:0;z-index:610;background:white;margin:0;padding:4px 16px;font-size:12px}body.ab12map #abTripReview{margin:0;padding:0;box-shadow:none}body.ab12map #abTripReview:before{display:none}body.ab12map #abTripCard{margin:12px 0;padding:14px 10px}body.ab12map #abTripReview>p{margin:5px 0}body.ab12map #gpsMap{display:none!important}body.ab12map #abRequestDock{padding:10px 16px max(12px,env(safe-area-inset-bottom))}body.ab12map #abRequestDock button{background:#171717;color:#ffcf24}#ab12Top{display:none}body.ab12map #ab12Top{display:flex;position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:430;gap:8px;align-items:center}#ab12Top button{background:white;border-radius:50%;width:48px;box-shadow:0 2px 12px #0002}#ab12Pickup{background:white;border-radius:24px;padding:12px;flex:1;text-align:center;font-size:13px;font-weight:650;box-shadow:0 2px 12px #0002}#ab12Handle{display:none}body.ab12map #ab12Handle{display:block;width:100%;min-height:30px;background:white;margin:-12px 0 4px;padding:0;color:#555;font-size:12px}#ab12Handle:before{content:'';display:block;width:42px;height:4px;border-radius:4px;background:#ccc;margin:3px auto}body.ab12map #abRouteMap .leaflet-control-zoom{margin-top:76px}body.ab12map #abV11TrackWrap{display:none!important}body.ab12map #ab12Enter{display:none}#ab12Enter{width:100%;background:#171717;color:#ffcf24}body.ab12map #ab12Edit{display:block}#ab12Edit{display:none;width:100%;background:#f3f3f3}body.ab12map.ab12quoted #ab12Inputs{display:none}body.ab12map:not(.ab12quoted) #abTripReview{display:none}body.ab12map #ab12Inputs{display:block}body.ab12map #ab12Inputs #abSearchStatus{font-size:13px}body.ab12map #ab12Inputs #gpsMessage{font-size:12px}body.ab12map #ab12Inputs #abRouteControls{font-size:12px}body.ab12map #ab12Inputs #abFareDetails{font-size:12px}body.ab12map #ab12Edit{margin:6px 0}body.ab12map:not(.ab12quoted) #ab12Edit{display:none}body.ab12map #abRequestDock button:disabled{opacity:.55}
 </style>
 </head>
 <body>
@@ -1456,7 +1462,7 @@ startSession = function(user){
                 marker = L.marker(point)
                   .addTo(map)
                   .bindPopup('Your taxi');
-                marker.setIcon(L.divIcon({html:'🚕',className:'abTaxiMarker',iconSize:[32,32]}));
+                marker.setIcon(L.divIcon({html:'<svg width=32 height=32 viewBox="0 0 32 32"><rect x=7 y=2 width=18 height=28 rx=6 fill="#171717"/><rect x=8 y=1 width=16 height=28 rx=6 fill="#ffcf24" stroke="#333"/><path d="M11 7H21L23 12H9ZM10 21H22L20 25H12Z" fill="#454545"/><rect x=12 y=14 width=8 height=5 rx=1 fill="#fff"/></svg>',className:'abTaxiMarker',iconSize:[32,32]}));
 
               }else{
 
@@ -3530,7 +3536,7 @@ async function abDriverMapPosition(id,c){
    if(version!==abDMVersion)return;
    abDM=L.map('abDriverMapCanvas').setView(abDMPoint,16);
    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(abDM);
-   abDMTaxi=L.marker(abDMPoint,{icon:L.divIcon({html:'🚕',className:'abTaxiMarker',iconSize:[32,32]})}).addTo(abDM).bindPopup('Your taxi');
+   abDMTaxi=L.marker(abDMPoint,{icon:L.divIcon({html:'<svg width=32 height=32 viewBox="0 0 32 32"><rect x=7 y=2 width=18 height=28 rx=6 fill="#171717"/><rect x=8 y=1 width=16 height=28 rx=6 fill="#ffcf24" stroke="#333"/><path d="M11 7H21L23 12H9ZM10 21H22L20 25H12Z" fill="#454545"/><rect x=12 y=14 width=8 height=5 rx=1 fill="#fff"/></svg>',className:'abTaxiMarker',iconSize:[32,32]})}).addTo(abDM).bindPopup('Your taxi');
    try{
     const snap=await getDoc(doc(db,'rideLocations',id));
     if(version!==abDMVersion)return;
@@ -3586,7 +3592,7 @@ function nearbyRefresh(){
  if(nearbyError){nearby.textContent='Nearby taxi locations unavailable.';return;}
  if(!center){nearby.textContent='Select pickup to see nearby taxis.';return;}
  const list=nearbyData.filter(d=>d.online===true&&d.updatedAt?.toMillis&&Date.now()-d.updatedAt.toMillis()<60000&&Number.isFinite(d.latitude)&&Number.isFinite(d.longitude)&&abRouteMap.distance(center,[d.latitude,d.longitude])<=5000);
- for(const d of list)L.marker([d.latitude,d.longitude],{icon:L.divIcon({html:'🚕',className:'abTaxiMarker',iconSize:[32,32]})}).bindPopup('Available taxi').addTo(nearbyLayer);
+ for(const d of list)L.marker([d.latitude,d.longitude],{icon:L.divIcon({html:'<svg width=32 height=32 viewBox="0 0 32 32"><rect x=7 y=2 width=18 height=28 rx=6 fill="#171717"/><rect x=8 y=1 width=16 height=28 rx=6 fill="#ffcf24" stroke="#333"/><path d="M11 7H21L23 12H9ZM10 21H22L20 25H12Z" fill="#454545"/><rect x=12 y=14 width=8 height=5 rx=1 fill="#fff"/></svg>',className:'abTaxiMarker',iconSize:[32,32]})}).bindPopup('Available taxi').addTo(nearbyLayer);
  nearby.textContent=list.length+' recently online taxi'+(list.length===1?'':'s')+' within 5 km';
 }
 onAuthStateChanged(auth,user=>{if(nearbyStop)nearbyStop();nearbyStop=null;nearbyData=[];nearbyError=false;if(nearbyLayer)nearbyLayer.clearLayers();if(user)nearbyStop=onSnapshot(query(collection(db,'driverAvailability'),where('online','==',true)),snap=>{nearbyData=snap.docs.filter(d=>d.id!==user.uid).map(d=>d.data());nearbyRefresh();},()=>{nearbyError=true;nearbyRefresh();});});
@@ -3603,7 +3609,7 @@ function abUpdateBookingStatus(){
 function abRequirePhone(){
  if(abPhone && abNormalizePhone(el('abPhoneInput').value)===abPhone && !el('abPhoneSave').disabled)return true;
  el('abPhoneStatus').textContent='Save your international contact number before requesting or accepting a ride.';
- abPhoneBox.scrollIntoView({behavior:'smooth',block:'center'});el('abPhoneInput').focus();return false;
+ if(document.body.classList.contains('ab12map')){ab12OptOut=true;ab12Refresh();} abPhoneBox.scrollIntoView({behavior:'smooth',block:'center'});el('abPhoneInput').focus();return false;
 }
 // V8 private contact sharing
 let abPhone='';
@@ -3656,6 +3662,23 @@ function v11Refresh(){
 const v11Observer=new MutationObserver(v11Refresh);
 v11Observer.observe(passengerLivePanel,{childList:true});v11Observer.observe(el('passenger'),{attributes:true,attributeFilter:['hidden']});v11Observer.observe(el('bookingStatus'),{childList:true,characterData:true,subtree:true});v11Observer.observe(nearby,{childList:true,characterData:true,subtree:true});
 onAuthStateChanged(auth,v11Refresh);v11Refresh();
+
+
+// V12: layout only, retain existing booking and Firebase handlers.
+abPhoneBox.id='ab12Account';roadConsent.id='ab12Road';
+const ab12Top=document.createElement('div');ab12Top.id='ab12Top';ab12Top.innerHTML='<button type="button" aria-label="Back to account">←</button><div id="ab12Pickup">AB Ride • Pickup</div>';el('passenger').prepend(ab12Top);
+const ab12Enter=document.createElement('button');ab12Enter.id='ab12Enter';ab12Enter.type='button';ab12Enter.textContent='Open taxi map';el('passenger').before(ab12Enter);
+const ab12Handle=document.createElement('button');ab12Handle.id='ab12Handle';ab12Handle.type='button';ab12Handle.textContent='Expand / collapse';gpsForm.prepend(ab12Handle);
+const ab12Inputs=document.createElement('div');ab12Inputs.id='ab12Inputs';ab12Handle.after(ab12Inputs);
+for(const n of [gpsForm.elements.pickup.closest('label'),gpsPanel,gpsForm.elements.destination.closest('label'),abSearchPanel,routePanel,abV3Details])ab12Inputs.append(n);
+const ab12Edit=document.createElement('button');ab12Edit.id='ab12Edit';ab12Edit.type='button';ab12Edit.textContent='Change pickup or destination';abV3Review.before(ab12Edit);
+let ab12OptOut=false,ab12Editing=false;
+function ab12Resize(){setTimeout(()=>{if(abRouteMap){abRouteMap.invalidateSize();if(abRouteLine&&abRouteLine.getBounds().isValid())abRouteMap.fitBounds(abRouteLine.getBounds(),{padding:[35,35]});}},120);}
+function ab12Refresh(){const eligible=!!auth.currentUser&&!el('passenger').hidden&&!abPassengerActive.length&&!passengerLivePanel.querySelector('article');const on=eligible&&!ab12OptOut;const changed=document.body.classList.contains('ab12map')!==on;document.body.classList.toggle('ab12map',on);ab12Enter.hidden=!eligible;const quoted=!!abRouteLine&&Number(el('fareDistance').value)>0&&!ab12Editing;document.body.classList.toggle('ab12quoted',quoted);el('ab12Pickup').textContent=gpsForm.elements.pickup.value||'AB Ride • Choose pickup';if(changed)ab12Resize();}
+ab12Top.querySelector('button').onclick=()=>{ab12OptOut=true;ab12Refresh();};ab12Enter.onclick=()=>{ab12OptOut=false;ab12Refresh();};ab12Handle.onclick=()=>{document.body.classList.toggle('ab12expanded');};ab12Edit.onclick=()=>{ab12Editing=true;document.body.classList.add('ab12expanded');ab12Refresh();};
+for(const id of ['abFindDestination','abCalculateRoute'])el(id).addEventListener('click',()=>{ab12Editing=false;});
+gpsForm.addEventListener('input',ab12Refresh);gpsForm.addEventListener('reset',()=>{ab12Editing=false;setTimeout(ab12Refresh,0);});
+const ab12Obs=new MutationObserver(ab12Refresh);for(const id of ['bookingStatus','abRouteMessage','fareTotal','abV11Live'])ab12Obs.observe(el(id),{childList:true,subtree:true,characterData:true});ab12Obs.observe(el('passenger'),{attributes:true,attributeFilter:['hidden']});onAuthStateChanged(auth,()=>{ab12OptOut=false;ab12Refresh();});ab12Refresh();
 
 </script>
 </body>
