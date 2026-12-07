@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AB Ride</title>
-<!-- V18: booking payload compatible with existing Firestore rules -->
+<!-- V19: driver destination selection; existing booking payload unchanged -->
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}
@@ -3774,14 +3774,15 @@ ab15Refresh();
 // V16: driver-confirmed pickup, local navigation stage, existing Firebase schema.
 const ab16Button=document.createElement('button');ab16Button.type='button';ab16Button.textContent='Passenger picked up';ab16Button.hidden=true;ab16Button.style.width='100%';abDriverMapPanel.append(ab16Button);
 const ab16Link=document.createElement('a');ab16Link.target='_blank';ab16Link.rel='noopener noreferrer';ab16Link.textContent='Open destination in Google Maps';ab16Link.hidden=true;abDriverMapPanel.append(ab16Link);
+const ab19Choices=document.createElement('div');abDriverMapPanel.append(ab19Choices);
 const ab16Heading=abDriverMapPanel.querySelector('h3'),ab16Legend=abDriverMapPanel.querySelector('small');
 const ab16Clear=abClearDriverMap;
-abClearDriverMap=function(){ab16Clear();ab16Heading.textContent='Live pickup map';ab16Legend.textContent='Blue pin: pickup. Taxi: your location. Solid line: estimated road route. Dashed line: direct connection only.';ab16Button.textContent='Passenger picked up';ab16Button.disabled=false;ab16Link.hidden=true;};
+abClearDriverMap=function(){ab16Clear();ab16Heading.textContent='Live pickup map';ab16Legend.textContent='Blue pin: pickup. Taxi: your location. Solid line: estimated road route. Dashed line: direct connection only.';ab16Button.textContent='Passenger picked up';ab16Button.disabled=false;ab16Link.hidden=true;ab19Choices.replaceChildren();};
 ab16Button.onclick=async()=>{
  const id=abDMRide, version=abDMVersion, user=auth.currentUser, destination=ab16RideData?.destination;
  if(!id||!user||!destination||!abDM||liveRide!==id)return;
  if(!confirm(ab17SavedTarget?'Confirm passenger is in the taxi? Show the selected destination on your map.':'Confirm passenger is in the taxi? To find the destination, AB Ride will send its address and approximate taxi area to the map service.'))return;
- ab16Button.disabled=true;
+ ab16Button.disabled=true;ab19Choices.replaceChildren();
  try{
  const snap=await getDoc(doc(db,'rides',id));
  if(version!==abDMVersion||auth.currentUser?.uid!==user.uid)return;
@@ -3792,21 +3793,43 @@ ab16Button.onclick=async()=>{
  el('abDriverMapStatus').textContent='Finding destination…';
  let target=ab17SavedTarget;
  if(!target){
- const [lat,lon]=abDMPoint;const params=new URLSearchParams({format:'jsonv2',q:destination,limit:'2',viewbox:[lon-.3,lat+.3,lon+.3,lat-.3].join(',')});
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);let results;
- try{const response=await fetch('https://nominatim.openstreetmap.org/search?'+params,{signal:controller.signal});if(!response.ok)throw Error('Destination search unavailable');results=await response.json();}finally{clearTimeout(timer);}
+ const [lat,lon]=abDMPoint;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ let results=[];
+ try{
+  const queries=[destination,...(destination.includes(',')?[destination.split(',').slice(0,2).join(',').trim(),destination.split(',')[0].trim()]:[])];
+  for(const q of [...new Set(queries)]){
+   const params=new URLSearchParams({format:'jsonv2',q,limit:'5',addressdetails:'1',viewbox:[lon-.3,lat+.3,lon+.3,lat-.3].join(',')});
+   const response=await fetch('https://nominatim.openstreetmap.org/search?'+params,{signal:controller.signal});
+   if(!response.ok)throw Error('Destination search unavailable');
+   results=(await response.json()).filter(p=>ab17ValidPoint([Number(p.lat),Number(p.lon)]));
+   if(results.length)break;
+   await new Promise(resolve=>setTimeout(resolve,1100));
+   if(version!==abDMVersion||liveRide!==id)return;
+  }
+ }finally{clearTimeout(timer);}
  if(version!==abDMVersion||liveRide!==id)return;
- if(results.length!==1)throw Error('Destination not uniquely located; verify address in Google Maps');
- target=[Number(results[0].lat),Number(results[0].lon)];
+ if(!results.length)throw Error('Destination not found. Retry or open Google Maps.');
+ el('abDriverMapStatus').textContent='Confirm the correct destination below.';
+ ab16Button.textContent='Retry destination map';ab16Button.disabled=false;
+ for(const place of results){
+  const choice=document.createElement('button');choice.type='button';choice.style.cssText='display:block;width:100%;text-align:left;background:#f2f3f4';choice.textContent=place.display_name;
+  choice.onclick=()=>{if(version!==abDMVersion||liveRide!==id||auth.currentUser?.uid!==user.uid)return;ab19Apply([Number(place.lat),Number(place.lon)],id,destination);};ab19Choices.append(choice);
  }
- if(!ab17ValidPoint(target))throw Error('Invalid destination');
+ return;
+ }
+ ab19Apply(target,id,destination);
+ }catch(e){if(version===abDMVersion){el('abDriverMapStatus').textContent=e.message;ab16Button.textContent='Retry destination map';ab16Button.disabled=false;}}
+};
+
+async function ab19Apply(target,id,destination){
+ if(!ab17ValidPoint(target)||liveRide!==id||!abDM)return;
+ ab19Choices.replaceChildren();
  ab16Link.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(target.join(','))+'&travelmode=driving';
  ab16Target=target;abDMPickup=L.circleMarker(target,{color:'#15803d',radius:9}).addTo(abDM).bindPopup(destination);abDMLine=L.polyline([abDMPoint,target],{dashArray:'6 8'}).addTo(abDM);ab16Button.hidden=true;
  await abDriverMapPosition(id,{latitude:abDMPoint[0],longitude:abDMPoint[1]});
  if(!abLiveRouting)el('abDriverMapStatus').textContent='Destination located. Enable live road ETA for road directions.';
- }catch(e){if(version===abDMVersion){el('abDriverMapStatus').textContent=e.message;ab16Button.textContent='Retry destination map';ab16Button.disabled=false;}}
-};
-
+}
 </script>
 </body>
 </html>
