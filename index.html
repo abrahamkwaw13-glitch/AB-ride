@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AB Ride</title>
+<!-- V18: booking payload compatible with existing Firestore rules -->
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}
@@ -853,7 +854,7 @@ gpsForm.onsubmit = async e=>{
         doc(db,'rideLocations',rideRef.id),
         {
           ...location,
-          ...(ab17ValidPoint(abDestination) ? {destinationLatitude:abDestination[0],destinationLongitude:abDestination[1]} : {}),
+          // V18: existing Firestore rules permit pickup coordinates only.
           createdAt:serverTimestamp()
         }
       );
@@ -874,7 +875,7 @@ gpsForm.onsubmit = async e=>{
   }catch(error){
     if(session===generation){
       el('bookingStatus').textContent =
-      'Booking failed: '+(error.code||error.message);
+      'Booking failed: '+(error.code||error.message)+'. No booking was confirmed. Check your connection and saved contact number before retrying.';
     }
   }finally{
     button.disabled = false;
