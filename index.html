@@ -50,6 +50,27 @@ body{background:#f3f4f5}main{max-width:640px;padding:10px 12px 30px}header{displ
 
 /* V6 map-first presentation */
 #abMapHome #abRouteMap{height:clamp(340px,48vh,520px)!important}#abTripReview{border:0;padding-top:12px}#abTripCard{border:2px solid #171717;padding:18px 12px}#abTripCard .car{width:70px;flex-shrink:0}#abTripCard svg{width:70px;height:42px}#abRequestDock{box-shadow:0 -8px 24px #0001}#abNearbyStatus{padding:8px 14px;margin:0;font-size:13px;background:#fff} .abTaxiMarker{transition:transform .65s linear}#abDriverMapCanvas{height:clamp(340px,48vh,520px)!important}#passenger>div>article>div.leaflet-container{height:clamp(340px,48vh,520px)!important}#abTripPrice{font-size:19px}#abTripReview h3{font-size:24px}#abRouteControls{background:#f6f6f6}
+
+/* V11 passenger map and booking sheet */
+body:has(#passenger:not([hidden])) main{padding-bottom:100px}
+#passenger{background:#fff;box-shadow:none;border-radius:22px}
+#abMapHome #abRouteMap{height:clamp(340px,52dvh,580px)!important}
+#abMapHome{border-radius:22px 22px 0 0;background:#e8ece8}
+#abNearbyStatus{font-size:12px;padding:10px 16px}
+#abTripReview{position:relative;margin:12px -16px 0;padding:24px 16px 8px;border-radius:24px 24px 0 0;background:white;box-shadow:0 -4px 18px #0000000c}
+#abTripReview:before{content:'';position:absolute;top:8px;left:44%;width:12%;height:4px;border-radius:5px;background:#ddd}
+#abTripReview h3{text-align:center;font-size:23px}
+#abTripCard{gap:10px;border-radius:20px;min-height:100px}
+#abTripCard>div{flex:1;min-width:0}#abTripCard .car{width:62px}#abTripCard svg{width:62px}
+#abRequestDock{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,640px);padding:10px 16px max(12px,env(safe-area-inset-bottom));background:white;z-index:600}
+#abRequestDock button{color:#fff;border-radius:15px;min-height:56px}
+#abV11Track{width:100%;background:#171717;color:#ffcf24;text-align:left;padding:13px 16px;margin:0;font-size:16px}
+#abV11Track small{display:block;color:white;font-weight:400;margin-top:3px}
+#abV11TrackWrap{position:sticky;top:64px;z-index:490;background:#f3f4f5;padding:4px 0}
+#abV11Live{scroll-margin-top:155px}#abV11Live article{padding:12px;margin:0;border:0}
+#abV11Live article>div.leaflet-container{height:clamp(340px,52dvh,580px)!important}
+#abV11ETA{font-size:13px;color:#555;margin:8px 0}
+
 </style>
 </head>
 <body>
@@ -3614,6 +3635,28 @@ new MutationObserver(()=>{if(voiceOn&&!voiceAllowed())voiceStop();}).observe(el(
 new MutationObserver(()=>{if(voiceOn&&!voiceAllowed())voiceStop();}).observe(el('dispatch'),{attributes:true,attributeFilter:['hidden']});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&voiceOn)voiceStop();});
 onAuthStateChanged(auth,()=>{if(voiceOn)voiceStop();});
+
+// V11: presentation only; existing authenticated ride listeners remain authoritative.
+passengerLivePanel.id='abV11Live';
+const v11Wrap=document.createElement('div');v11Wrap.id='abV11TrackWrap';v11Wrap.hidden=true;
+const v11Track=document.createElement('button');v11Track.id='abV11Track';v11Track.type='button';v11Track.innerHTML='🚕 Track my taxi <small>View live location →</small>';v11Wrap.append(v11Track);el('passenger').before(v11Wrap);
+v11Track.onclick=()=>{show('passenger');requestAnimationFrame(()=>{passengerLivePanel.scrollIntoView({block:'start',behavior:'smooth'});});};
+const v11Eta=document.createElement('p');v11Eta.id='abV11ETA';el('abTripCard').after(v11Eta);
+function v11Refresh(){
+ const passenger=!!auth.currentUser&&!el('passenger').hidden;
+ const accepted=passengerLivePanel.querySelector('article');
+ const active=abPassengerActive.length>0;
+ v11Wrap.hidden=!passenger||!accepted;
+ abV3Dock.hidden=!passenger||active;
+ const center=abPickup||(pickupGPS?[pickupGPS.latitude,pickupGPS.longitude]:null);
+ let nearest=Infinity;
+ if(center&&abRouteMap&&!nearbyError){for(const d of nearbyData){if(d.online===true&&d.updatedAt?.toMillis&&Date.now()-d.updatedAt.toMillis()<60000&&Number.isFinite(d.latitude)&&Number.isFinite(d.longitude)){nearest=Math.min(nearest,abRouteMap.distance(center,[d.latitude,d.longitude]));}}}
+ v11Eta.textContent=nearest<=5000?'Nearest available taxi: '+(nearest/1000).toFixed(2)+' km away (straight-line distance). Arrival time confirmed only after acceptance.':'Driver arrival estimate available after acceptance.';
+}
+const v11Observer=new MutationObserver(v11Refresh);
+v11Observer.observe(passengerLivePanel,{childList:true});v11Observer.observe(el('passenger'),{attributes:true,attributeFilter:['hidden']});v11Observer.observe(el('bookingStatus'),{childList:true,characterData:true,subtree:true});v11Observer.observe(nearby,{childList:true,characterData:true,subtree:true});
+onAuthStateChanged(auth,v11Refresh);v11Refresh();
+
 </script>
 </body>
 </html>
