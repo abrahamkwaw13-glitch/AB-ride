@@ -862,7 +862,7 @@ gpsForm.onsubmit = async e=>{
 
     if(session===generation &&
     auth.currentUser?.uid===user.uid){
-      gpsForm.reset();
+      // V15 retains the route and quote while the ride is active.
 
       el('bookingStatus').textContent =
       location
@@ -3723,6 +3723,41 @@ let ab13VoiceOn=false;const ab13Spoken=new Set();
 ab13Voice.onclick=()=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){ab13Voice.textContent='Voice unavailable';return;}ab13VoiceOn=!ab13VoiceOn;ab13Voice.textContent=ab13VoiceOn?'Disable pickup arrival voice':'Enable pickup arrival voice';if(ab13VoiceOn)window.speechSynthesis.speak(new SpeechSynthesisUtterance('Pickup arrival voice enabled.'));};
 function ab13SpeakPickup(id){if(!ab13VoiceOn||document.hidden||el('passenger').hidden||ab13Spoken.has(id))return;ab13Spoken.add(id);window.speechSynthesis.speak(new SpeechSynthesisUtterance('Your AB Ride taxi is near the pickup location.'));}
 onAuthStateChanged(auth,()=>{ab13VoiceOn=false;ab13Spoken.clear();ab13Voice.textContent='Enable pickup arrival voice';});
+
+
+// V15 active ride screen: presentation only; existing ride listeners and rules remain authoritative.
+const ab15Panel=document.createElement('section');
+ab15Panel.id='ab15Panel';ab15Panel.hidden=true;
+ab15Panel.innerHTML='<h2 id="ab15Heading" role="status"></h2><p id="ab15Route"></p><div id="ab15Quote"></div><div id="ab15Actions"></div><button type="button" id="ab15Back">Back to account / ride history</button>';
+el('passenger').append(ab15Panel);
+let ab15Key='',ab15Previous=false,ab15Dismissed=false;
+el('ab15Back').onclick=()=>{ab15Dismissed=true;ab15Refresh();};
+const ab15Style=document.createElement('style');ab15Style.textContent=`
+#ab15Panel[hidden]{display:none!important}body.ab15active main{padding:0;max-width:640px}body.ab15active header,body.ab15active #accountPanel,body.ab15active #navigation,body.ab15active #ab12Account,body.ab15active #ab12Road,body.ab15active #booking,body.ab15active #bookingStatus,body.ab15active #myrides,body.ab15active #passenger>h2,body.ab15active #passenger>h3,body.ab15active #abV11TrackWrap,body.ab15active #ab12Enter{display:none!important}body.ab15active #passenger{margin:0;padding:0;min-height:100dvh;background:#f3f4f5}body.ab15active #abMapHome{border-radius:0}body.ab15active #abMapHome #abRouteMap{height:45dvh!important}#ab15Panel{background:white;border-radius:26px 26px 0 0;padding:20px 16px max(20px,env(safe-area-inset-bottom));position:relative;margin-top:-12px;z-index:410}#ab15Heading{font-size:25px;margin:8px 0}#ab15Route{font-size:14px;color:#555;overflow-wrap:anywhere}#ab15Quote{border:2px solid #171717;border-radius:16px;padding:15px;font-weight:700;white-space:pre-line}#ab15Actions button,#ab15Back{width:100%;margin-top:12px}#ab15Back{background:#eee}body.ab15active #abV11Live{margin:0!important}body.ab15active #abV11Live article{margin:0;border-radius:0}#abFareDetails:not([open]){display:none}
+`;document.head.append(ab15Style);
+function ab15Refresh(){
+ const active=abPassengerActive[0], user=auth.currentUser;
+ const key=active?.id||'';
+ if(key!==ab15Key){ab15Key=key;ab15Dismissed=false;}
+ const showActive=!!user&&!!active&&!el('passenger').hidden&&!ab15Dismissed;
+ const changed=document.body.classList.contains('ab15active')!==showActive;
+ document.body.classList.toggle('ab15active',showActive);ab15Panel.hidden=!showActive;
+ if(!active&&ab15Previous){ab15Previous=false;gpsForm.reset();}
+ if(!active||!user)return;
+ ab15Previous=true;
+ const r=active.data();
+ el('ab15Heading').textContent=r.status==='Accepted'?'Driver accepted your ride':'Finding your driver…';
+ el('ab15Route').textContent=r.pickup+' → '+r.destination;
+ const price=el('abTripPrice').textContent, time=el('abTripTime').textContent;
+ el('ab15Quote').textContent='AB Taxi • '+(price.includes('—')?'Fare unavailable after reload':price)+'\n'+time;
+ const actions=el('ab15Actions');
+ const actionKey=key+':'+r.status;
+ if(actions.dataset.key!==actionKey){actions.dataset.key=actionKey;actions.replaceChildren();if(r.status==='Requested')action(actions,'Cancel ride',()=>runTransaction(db,async tx=>{const ref=doc(db,'rides',key);const snap=await tx.get(ref);if(!snap.exists()||snap.data().passengerId!==user.uid||snap.data().status!=='Requested')throw Error('Ride is no longer pending');tx.update(ref,{status:'Cancelled'});}),user.uid);}
+ if(changed&&showActive){window.scrollTo(0,0);ab12Resize();}
+}
+const ab15Obs=new MutationObserver(ab15Refresh);ab15Obs.observe(el('bookingStatus'),{childList:true,subtree:true,characterData:true});ab15Obs.observe(el('passenger'),{attributes:true,attributeFilter:['hidden']});ab15Obs.observe(passengerLivePanel,{childList:true});
+onAuthStateChanged(auth,()=>{ab15Previous=false;ab15Dismissed=false;ab15Refresh();});
+ab15Refresh();
 
 </script>
 </body>
