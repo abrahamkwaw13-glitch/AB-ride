@@ -3542,11 +3542,12 @@ const abDriverMapPanel=document.createElement('article');
 abDriverMapPanel.hidden=true;
 abDriverMapPanel.innerHTML='<h3>Live pickup map</h3><p id="abDriverMapStatus" role="status">Waiting for GPS…</p><div id="abDriverMapCanvas" style="height:320px;border-radius:12px;overflow:hidden"></div><small>Blue pin: pickup. Taxi: your location. Solid line: estimated road route. Dashed line: direct connection only.</small>';
 el('driverMessage').after(abDriverMapPanel);
+let ab16Stage=null,ab16Target=null,ab16RideData=null;
 let abDM=null,abDMTaxi=null,abDMPickup=null,abDMLine=null,abDMRide=null,abDMPoint=null,abDMVersion=0,abDMLoading=false;
 function abClearDriverMap(){
  abDMVersion++; abDMLoading=false; abDMRide=null; abDMPoint=null;
  if(abDM)abDM.remove(); abDM=abDMTaxi=abDMPickup=abDMLine=null;
- abDriverMapPanel.hidden=true;
+ abDriverMapPanel.hidden=true; ab16Stage=null; ab16Target=null; ab16RideData=null; ab16Button.hidden=true;
 }
 async function abDriverMapPosition(id,c){
  if(liveRide!==id)return;
@@ -3567,6 +3568,10 @@ async function abDriverMapPosition(id,c){
     const snap=await getDoc(doc(db,'rideLocations',id));
     if(version!==abDMVersion)return;
     const g=snap.data();
+    const ride=await getDoc(doc(db,'rides',id));
+    if(version!==abDMVersion)return;
+    ab16RideData=ride.data();
+    ab16Button.hidden=!ab16RideData?.destination;
     if(g && Number.isFinite(g.latitude)&&Number.isFinite(g.longitude)&&Math.abs(g.latitude)<=90&&Math.abs(g.longitude)<=180){
      abDMPickup=L.circleMarker([g.latitude,g.longitude],{color:'#2563eb',radius:9}).addTo(abDM).bindPopup('Passenger pickup');
      abDMLine=L.polyline([abDMPoint,abDMPickup.getLatLng()],{dashArray:'6 8'}).addTo(abDM);
@@ -3575,12 +3580,13 @@ async function abDriverMapPosition(id,c){
   }
   if(version!==abDMVersion)return;
   abDMTaxi.setLatLng(abDMPoint); abDM.invalidateSize();
+  if(ab16Stage==='destination' && !ab16Target){return;}
   if(abDMPickup){
    const pickup=abDMPickup.getLatLng();
    if(!abRoadCache.get(abDMLine)?.result)abDMLine.setLatLngs([abDMPoint,pickup]);
    abDM.fitBounds([abDMPoint,pickup],{padding:[30,30],maxZoom:16});
-   const km=abDM.distance(abDMPoint,pickup)/1000;
-   const r=abRoadCache.get(abDMLine); el('abDriverMapStatus').textContent=r?.result?abRoadLabel(r.result):'Calculating road route to pickup…'; abLiveRoad(abDMLine,abDMPoint,[pickup.lat,pickup.lng],()=>version===abDMVersion && !!abDM,()=>{const v=abRoadCache.get(abDMLine);el('abDriverMapStatus').textContent=v?.result?abRoadLabel(v.result):'Road route unavailable. Use pickup navigation.';});
+   const km=abDM.distance(abDMPoint,pickup)/1000; if(!abLiveRouting){el('abDriverMapStatus').textContent='Direct connection only. Enable live road ETA for road directions.';return;}
+   const r=abRoadCache.get(abDMLine); el('abDriverMapStatus').textContent=r?.result?abRoadLabel(r.result):'Calculating road route to '+(ab16Stage==='destination'?'destination':'pickup')+'…'; abLiveRoad(abDMLine,abDMPoint,[pickup.lat,pickup.lng],()=>version===abDMVersion && !!abDM,()=>{const v=abRoadCache.get(abDMLine);el('abDriverMapStatus').textContent=v?.result?abRoadLabel(v.result):'Road route unavailable. Use navigation link.';});
   }else{abDM.panTo(abDMPoint);el('abDriverMapStatus').textContent='Your GPS is active. Pickup coordinates unavailable; use the pickup address.';}
  }catch(e){if(version===abDMVersion)el('abDriverMapStatus').textContent='Map unavailable. GPS tracking can continue.';}
  finally{if(version===abDMVersion)abDMLoading=false;}
@@ -3758,6 +3764,38 @@ function ab15Refresh(){
 const ab15Obs=new MutationObserver(ab15Refresh);ab15Obs.observe(el('bookingStatus'),{childList:true,subtree:true,characterData:true});ab15Obs.observe(el('passenger'),{attributes:true,attributeFilter:['hidden']});ab15Obs.observe(passengerLivePanel,{childList:true});
 onAuthStateChanged(auth,()=>{ab15Previous=false;ab15Dismissed=false;ab15Refresh();});
 ab15Refresh();
+
+
+// V16: driver-confirmed pickup, local navigation stage, existing Firebase schema.
+const ab16Button=document.createElement('button');ab16Button.type='button';ab16Button.textContent='Passenger picked up';ab16Button.hidden=true;ab16Button.style.width='100%';abDriverMapPanel.append(ab16Button);
+const ab16Link=document.createElement('a');ab16Link.target='_blank';ab16Link.rel='noopener noreferrer';ab16Link.textContent='Open destination in Google Maps';ab16Link.hidden=true;abDriverMapPanel.append(ab16Link);
+const ab16Heading=abDriverMapPanel.querySelector('h3'),ab16Legend=abDriverMapPanel.querySelector('small');
+const ab16Clear=abClearDriverMap;
+abClearDriverMap=function(){ab16Clear();ab16Heading.textContent='Live pickup map';ab16Legend.textContent='Blue pin: pickup. Taxi: your location. Solid line: estimated road route. Dashed line: direct connection only.';ab16Button.textContent='Passenger picked up';ab16Button.disabled=false;ab16Link.hidden=true;};
+ab16Button.onclick=async()=>{
+ const id=abDMRide, version=abDMVersion, user=auth.currentUser, destination=ab16RideData?.destination;
+ if(!id||!user||!destination||!abDM||liveRide!==id)return;
+ if(!confirm('Confirm passenger is in the taxi? To find the destination, AB Ride will send its address and approximate taxi area to the map service.'))return;
+ ab16Button.disabled=true;
+ try{
+ const snap=await getDoc(doc(db,'rides',id));
+ if(version!==abDMVersion||auth.currentUser?.uid!==user.uid)return;
+ if(snap.data()?.status!=='Accepted'||snap.data()?.driverId!==user.uid)throw Error('Ride no longer active');
+ ab16Stage='destination';ab16Heading.textContent='Live destination map';ab16Legend.textContent='Green pin: destination. Taxi: your location. Solid line: estimated road route. Dashed line: direct connection only.';
+ if(abDMLine)abDMLine.remove();if(abDMPickup)abDMPickup.remove();abDMLine=abDMPickup=null;
+ ab16Link.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(destination)+'&travelmode=driving';ab16Link.hidden=false;
+ el('abDriverMapStatus').textContent='Finding destination…';
+ const [lat,lon]=abDMPoint;const params=new URLSearchParams({format:'jsonv2',q:destination,limit:'2',viewbox:[lon-.3,lat+.3,lon+.3,lat-.3].join(',')});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);let results;
+ try{const response=await fetch('https://nominatim.openstreetmap.org/search?'+params,{signal:controller.signal});if(!response.ok)throw Error('Destination search unavailable');results=await response.json();}finally{clearTimeout(timer);}
+ if(version!==abDMVersion||liveRide!==id)return;
+ if(results.length!==1)throw Error('Destination not uniquely located; verify address in Google Maps');
+ const target=[Number(results[0].lat),Number(results[0].lon)];if(!target.every(Number.isFinite)||Math.abs(target[0])>90||Math.abs(target[1])>180)throw Error('Invalid destination');
+ ab16Target=target;abDMPickup=L.circleMarker(target,{color:'#15803d',radius:9}).addTo(abDM).bindPopup(destination);abDMLine=L.polyline([abDMPoint,target],{dashArray:'6 8'}).addTo(abDM);ab16Button.hidden=true;
+ await abDriverMapPosition(id,{latitude:abDMPoint[0],longitude:abDMPoint[1]});
+ if(!abLiveRouting)el('abDriverMapStatus').textContent='Destination located. Enable live road ETA for road directions.';
+ }catch(e){if(version===abDMVersion){el('abDriverMapStatus').textContent=e.message;ab16Button.textContent='Retry destination map';ab16Button.disabled=false;}}
+};
 
 </script>
 </body>
