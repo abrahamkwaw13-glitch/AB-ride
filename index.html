@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AB Ride</title>
-<!-- V19: driver destination selection; existing booking payload unchanged -->
+<!-- V20: active driver journey, navigation and history; existing booking payload unchanged -->
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}
@@ -544,6 +544,7 @@ box.replaceChildren();
 snapshot.forEach(d=>{
 const r=d.data();
 const row=item(box,r.pickup+' → '+r.destination+' • '+r.status);
+row.dataset.v20Status=r.status; row.dataset.v20Ride=d.id; row.dataset.v20Pickup=r.pickup; row.dataset.v20Destination=r.destination;
 if(r.status==='Accepted'){
 abContactPanel(row,d.id,'passenger');
 action(row,'Complete ride',()=>updateDoc(
@@ -1018,6 +1019,7 @@ startDispatch = function(user){
 
             message.replaceChildren(link);
 
+
           }catch(error){
 
             message.textContent =
@@ -1259,7 +1261,7 @@ startDispatch = function(user){
       livePanel.hidden = true;
     },
 
-    dispatchStops
+    dispatchStops,true
   );
 };
 
@@ -2921,7 +2923,7 @@ startDispatch = function(user){
       );
     },
 
-    dispatchStops
+    dispatchStops,true
   );
 };
 
@@ -3830,6 +3832,37 @@ async function ab19Apply(target,id,destination){
  await abDriverMapPosition(id,{latitude:abDMPoint[0],longitude:abDMPoint[1]});
  if(!abLiveRouting)el('abDriverMapStatus').textContent='Destination located. Enable live road ETA for road directions.';
 }
+
+// V20 driver dashboard: presentation only, no new Firestore writes.
+const v20Style=document.createElement('style');v20Style.textContent=`
+#v20Active{border:2px solid #171717;background:#fff;border-radius:18px;padding:14px;margin:12px 0}#v20Active h3{margin:0 0 8px}#v20Active a{display:block;background:#ffcf24;color:#171717;text-align:center;font-weight:700;padding:13px;border-radius:12px;margin:8px 0;text-decoration:none}#assigned article[data-v20-status="Accepted"]{border:2px solid #171717}#assigned article[data-v20-status]:not([data-v20-status="Accepted"]){background:#f5f5f5}#v20History summary{padding:12px 0;font-weight:700;cursor:pointer}#abOnlineStatus{font-weight:700}#v20Active button{width:100%}#v20Active p{font-size:14px}#v20Active[hidden]{display:none!important}
+`;document.head.append(v20Style);
+const v20Active=document.createElement('div');v20Active.id='v20Active';v20Active.hidden=true;
+v20Active.innerHTML='<h3>🚕 Active journey</h3><p id="v20Route"></p><p id="v20Tracking" role="status"></p><button type="button" id="v20Resume">Start / resume live tracking</button><a id="v20Pickup" target="_blank" rel="noopener noreferrer">Navigate to pickup (address)</a><a id="v20Destination" target="_blank" rel="noopener noreferrer">Navigate to destination</a><button type="button" id="v20Controls">Passenger contact / complete ride</button><small>Keep AB Ride open for live tracking. External navigation may pause GPS sharing.</small>';
+el('driverMessage').after(v20Active);
+const v20History=document.createElement('details');v20History.id='v20History';v20History.innerHTML='<summary>Completed / cancelled ride history</summary>';el('assigned').after(v20History);
+// Keep existing assigned rows in their original parent for existing navigation listeners.
+const v20HistoryStyle=document.createElement('style');v20HistoryStyle.textContent='#assigned.v20Collapsed article[data-v20-status]:not([data-v20-status="Accepted"]){display:none}';document.head.append(v20HistoryStyle);
+el('assigned').classList.add('v20Collapsed');el('assigned').before(v20History);v20History.ontoggle=()=>el('assigned').classList.toggle('v20Collapsed',!v20History.open);
+let v20Ride=null;
+function v20Refresh(){
+ const active=Array.from(el('assigned').children).filter(r=>r.dataset.v20Status==='Accepted');
+ const row=active[0];v20Active.hidden=!row||el('dispatch').hidden;
+ v20Ride=row?.dataset.v20Ride||null;
+ if(!row)return;
+ el('v20Route').textContent=row.dataset.v20Pickup+' → '+row.dataset.v20Destination;
+ for(const [id,address] of [['v20Pickup',row.dataset.v20Pickup],['v20Destination',row.dataset.v20Destination]]){const a=el(id);a.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address)+'&travelmode=driving';a.hidden=active.length!==1;}
+ if(el('assigned').firstElementChild!==row)el('assigned').prepend(row);
+ el('v20Tracking').textContent=el('liveMessage').textContent;
+ el('v20Resume').disabled=!!liveRide||active.length!==1;
+ el('v20Resume').hidden=!!liveRide;
+ const busy=el('abOnlineStatus').textContent;
+ if(abDriverHasRide&&busy==='⚫ You are offline')el('abOnlineStatus').textContent='⚫ Busy — finish your active ride before going online.';
+}
+el('v20Resume').onclick=()=>{if(v20Ride&&el('liveRideSelect').value===v20Ride)abStartLive();};
+el('v20Controls').onclick=()=>{Array.from(el('assigned').children).find(r=>r.dataset.v20Ride===v20Ride)?.scrollIntoView({block:'center',behavior:'smooth'});};
+const v20Observer=new MutationObserver(v20Refresh);v20Observer.observe(el('assigned'),{childList:true});v20Observer.observe(el('liveMessage'),{childList:true,subtree:true});v20Observer.observe(el('dispatch'),{attributes:true,attributeFilter:['hidden']});
+
 </script>
 </body>
 </html>
