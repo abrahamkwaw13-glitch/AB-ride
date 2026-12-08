@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AB Ride</title>
-<!-- V22: opt-in road guidance and follow mode. V21: synchronized pickup and passenger tracking. V20: active driver journey, navigation and history; existing booking payload unchanged -->
+<!-- V23: large junction guidance and map-first follow mode. V22: opt-in road guidance and follow mode. V21: synchronized pickup and passenger tracking. V20: active driver journey, navigation and history; existing booking payload unchanged -->
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui;background:#f5f5f5;color:#171717;margin:0}
@@ -3609,7 +3609,7 @@ async function abDriverMapPosition(id,c){
   if(abDMPickup){
    const pickup=abDMPickup.getLatLng();
    if(!abRoadCache.get(abDMLine)?.result)abDMLine.setLatLngs([abDMPoint,pickup]);
-   if(v22Follow)abDM.setView(abDMPoint,18,{animate:false});else abDM.fitBounds([abDMPoint,pickup],{padding:[30,30],maxZoom:16});
+   if(v22Follow)abDM.setView(abDMPoint,18,{animate:true});else abDM.fitBounds([abDMPoint,pickup],{padding:[30,30],maxZoom:16});
    const km=abDM.distance(abDMPoint,pickup)/1000; if(!abLiveRouting){el('abDriverMapStatus').textContent='Direct connection only. Enable live road ETA for road directions.';return;}
    const routeLine=abDMLine; const r=abRoadCache.get(abDMLine); el('abDriverMapStatus').textContent=r?.result?abRoadLabel(r.result):'Calculating road route to '+(ab16Stage==='destination'?'destination':'pickup')+'…'; abLiveRoad(abDMLine,abDMPoint,[pickup.lat,pickup.lng],()=>version===abDMVersion && !!abDM && abDMLine===routeLine,()=>{const v=abRoadCache.get(abDMLine);el('abDriverMapStatus').textContent=v?.result?abRoadLabel(v.result):'Road route unavailable. Use navigation link.';});
   }else{abDM.panTo(abDMPoint);el('abDriverMapStatus').textContent='Your GPS is active. Pickup coordinates unavailable; use the pickup address.';}
@@ -3632,7 +3632,7 @@ async function abLiveRoad(line,a,b,valid,done){
  try{const response=await fetch('https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=full&geometries=geojson&steps=true',{signal:controller.signal});
  if(!response.ok)throw Error('Route unavailable');const data=await response.json(),r=data.routes?.[0];
  if(!r || !Number.isFinite(r.distance)||!Number.isFinite(r.duration)||!r.geometry?.coordinates?.length)throw Error('No route');
- if(!valid()||!abLiveRouting)return;state.result=r; r.ab13At=Date.now();line.setLatLngs(r.geometry.coordinates.map(c=>[c[1],c[0]]));line.setStyle({color:'#171717',weight:5,dashArray:null});
+ if(!valid()||!abLiveRouting)return;state.result=r; r.ab13At=Date.now();line.setLatLngs(r.geometry.coordinates.map(c=>[c[1],c[0]]));line.setStyle({color:line===abDMLine?'#2859df':'#171717',weight:5,dashArray:null});
  }catch(e){if(valid()&&!state.result){line.setLatLngs([a,b]);line.setStyle({color:'#777',dashArray:'6 8'});}}finally{clearTimeout(timer);state.pending=false;if(valid())done();}
 }
 const roadConsent=document.createElement('label');roadConsent.style.cssText='font-size:12px;padding:8px 12px';roadConsent.innerHTML='<input type="checkbox" style="display:inline;width:auto;min-height:0;margin-right:8px">Enable live road ETA (shares taxi and pickup or destination coordinates with OSRM test routing service)';
@@ -3886,15 +3886,25 @@ el('v20Controls').onclick=()=>{Array.from(el('assigned').children).find(r=>r.dat
 const v20Observer=new MutationObserver(v20Refresh);v20Observer.observe(el('assigned'),{childList:true});v20Observer.observe(el('liveMessage'),{childList:true,subtree:true});v20Observer.observe(el('dispatch'),{attributes:true,attributeFilter:['hidden']});
 
 
-// V22: foreground route preview guidance; not a certified navigation system.
+// V23: opt-in, map-first estimated navigation preview.
 let v22Follow=false,v22Voice=false,v22Last='';
-const v22Box=document.createElement('div');v22Box.style.cssText='background:#17231f;color:white;padding:14px;border-radius:12px;margin:10px 0';
-v22Box.innerHTML='<div id="v22Instruction" style="font-size:23px;font-weight:bold">Enable junction guidance</div><small>Estimated guidance • obey road signs</small><button type="button" id="v22Follow">Enable junction / follow mode</button><button type="button" id="v22Voice">Enable spoken turns</button>';
+const v22Box=document.createElement('div');v22Box.id='v23Guidance';
+v22Box.innerHTML=`<div class="v23banner"><span id="v23Arrow" aria-hidden="true">↑</span><div><strong id="v23Distance">—</strong><div id="v22Instruction" role="status">Start navigation</div><small id="v23Street">Estimated guidance • obey road signs</small></div></div><button type="button" id="v22Follow">Start navigation / follow taxi</button><button type="button" id="v22Voice">Enable spoken turns</button><small id="v23Trip"></small>`;
 abDriverMapPanel.querySelector('h3').after(v22Box);
-el('v22Follow').onclick=()=>{if(!v22Follow&&!abLiveRouting&&!confirm('Share taxi and target coordinates with OSRM test routing service for estimated junction guidance?'))return;v22Follow=!v22Follow;if(v22Follow){abLiveRouting=true;roadConsent.firstElementChild.checked=true;}el('v22Follow').textContent=v22Follow?'Show full route':'Enable junction / follow mode';if(abDMRide&&abDMPoint)abDriverMapPosition(abDMRide,{latitude:abDMPoint[0],longitude:abDMPoint[1]});};
-el('v22Voice').onclick=()=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;v22Voice=!v22Voice;v22Last='';el('v22Voice').textContent=v22Voice?'Disable spoken turns':'Enable spoken turns';if(v22Voice)window.speechSynthesis.speak(new SpeechSynthesisUtterance('Estimated turn guidance enabled'));};
-function v22Update(){const out=el('v22Instruction');if(!v22Follow||!abDM||!abDMPoint||!abDMLine||document.hidden||el('driver').hidden){out.textContent='Enable junction guidance';return;}const r=abRoadCache.get(abDMLine)?.result;if(!r||Date.now()-r.ab13At>45000){out.textContent='Waiting for current road directions';return;}const steps=r.legs?.flatMap(l=>l.steps||[])||[];const first=steps[0];if(!first||abDM.distance(abDMPoint,[first.maneuver.location[1],first.maneuver.location[0]])>100){out.textContent='Refreshing directions — follow road signs';return;}const next=steps.find(x=>!['depart','notification'].includes(x.maneuver.type));if(!next){out.textContent='Directions unavailable';return;}const m=next.maneuver;const distance=abDM.distance(abDMPoint,[m.location[1],m.location[0]]);const dir=m.modifier||'';const action=m.type==='arrive'?'Destination ahead':m.type.includes('roundabout')?'Roundabout ahead':dir.includes('left')?'↰ Turn '+dir:dir.includes('right')?'↱ Turn '+dir:dir==='uturn'?'U-turn ahead':'↑ Continue';out.textContent=action+' • approx. '+Math.round(distance/10)*10+' m'+(next.name?' • '+next.name:'');const key=m.location.join(',')+action;if(v22Voice&&distance<150&&distance>25&&key!==v22Last){v22Last=key;window.speechSynthesis.speak(new SpeechSynthesisUtterance(action.replace(/[↰↱↑]/g,'')+' in approximately '+Math.round(distance/10)*10+' metres'));}}
+const v23Style=document.createElement('style');v23Style.textContent=`#v23Guidance{margin:8px 0}.v23banner{display:flex;align-items:center;gap:16px;background:#17231f;color:white;border-radius:20px;padding:18px;min-height:120px}.v23banner small{color:#d5dfd9;display:block;margin-top:5px}#v23Arrow{font-size:76px;line-height:1;flex-shrink:0}#v23Distance{font-size:38px;line-height:1.1}#v22Instruction{font-size:23px;font-weight:700}#v23Trip{display:block;font-weight:700;font-size:15px;margin:6px 0}#v23Guidance button{font-size:13px}body.v23nav #abDriverMapCanvas{height:clamp(340px,58dvh,650px)!important}body.v23nav #abDriverMapStatus{font-size:13px}body.v23nav #v20Active{display:none}body.v23nav #abDriverMapCanvas .leaflet-marker-icon{transition:transform .65s linear}@media(prefers-reduced-motion:reduce){body.v23nav #abDriverMapCanvas .leaflet-marker-icon{transition:none}}`;document.head.append(v23Style);
+function v23Mode(on){v22Follow=on;document.body.classList.toggle('v23nav',on);el('v22Follow').textContent=on?'Exit navigation / full route':'Start navigation / follow taxi';}
+el('v22Follow').onclick=()=>{if(!v22Follow&&!abLiveRouting&&!confirm('Share taxi and target coordinates with OSRM test routing service for estimated junction guidance?'))return;v23Mode(!v22Follow);if(v22Follow){abLiveRouting=true;roadConsent.firstElementChild.checked=true;abDriverMapPanel.scrollIntoView({block:'start'});}if(abDMRide&&abDMPoint)abDriverMapPosition(abDMRide,{latitude:abDMPoint[0],longitude:abDMPoint[1]});};
+el('v22Voice').onclick=()=>{if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){el('v22Voice').textContent='Voice unavailable';return;}v22Voice=!v22Voice;v22Last='';el('v22Voice').textContent=v22Voice?'Disable spoken turns':'Enable spoken turns';if(v22Voice)window.speechSynthesis.speak(new SpeechSynthesisUtterance('Estimated turn guidance enabled'));else window.speechSynthesis.cancel();};
+function v22Update(){const out=el('v22Instruction'),dist=el('v23Distance'),arrow=el('v23Arrow'),street=el('v23Street'),trip=el('v23Trip');function waiting(t){out.textContent=t;dist.textContent='—';arrow.textContent='↑';street.textContent='Estimated guidance • obey road signs';trip.textContent='';}
+if(!abDMRide||!liveRide){if(v22Follow)v23Mode(false);v22Last='';waiting('Start navigation');return;}
+if(!v22Follow||!abDM||!abDMPoint||!abDMLine||document.hidden||el('driver').hidden){waiting('Start navigation');return;}
+const r=abRoadCache.get(abDMLine)?.result;if(!abLiveRouting||!r||Date.now()-r.ab13At>45000||Date.now()-liveLastWrite>30000){waiting('Waiting for current directions');return;}
+const steps=r.legs?.flatMap(l=>l.steps||[])||[],first=steps[0];if(!first||abDM.distance(abDMPoint,[first.maneuver.location[1],first.maneuver.location[0]])>100){waiting('Refreshing directions');return;}
+const next=steps.find(x=>!['depart','notification'].includes(x.maneuver.type));if(!next){waiting('Directions unavailable');return;}
+const m=next.maneuver,d=abDM.distance(abDMPoint,[m.location[1],m.location[0]]),dir=m.modifier||'';let action='Continue',symbol='↑';if(m.type==='arrive'){action='Destination ahead';symbol='●';}else if(m.type.includes('roundabout')||m.type.includes('rotary')){action='Roundabout ahead';symbol='⟳';}else if(dir==='uturn'){action='U-turn ahead';symbol='↶';}else if(dir.includes('left')){action='Turn '+dir;symbol='↰';}else if(dir.includes('right')){action='Turn '+dir;symbol='↱';}
+arrow.textContent=symbol;dist.textContent=d>=1000?(d/1000).toFixed(1)+' km':Math.round(d/10)*10+' m';out.textContent=action;street.textContent=(next.name?next.name+' • ':'')+'Approx. distance to junction';trip.textContent=abRoadLabel(r);const key=m.location.join(',')+action;if(v22Voice&&d<150&&d>25&&key!==v22Last&&!window.speechSynthesis.speaking){v22Last=key;window.speechSynthesis.speak(new SpeechSynthesisUtterance(action+' in approximately '+Math.round(d/10)*10+' metres'));}}
 setInterval(v22Update,1000);
+onAuthStateChanged(auth,()=>{v23Mode(false);v22Voice=false;v22Last='';el('v22Voice').textContent='Enable spoken turns';});
 
 </script>
 </body>
