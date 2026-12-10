@@ -2666,9 +2666,10 @@ function abStopAvailability(
         throw new Error('Session ended');
       }
 
-      await deleteDoc(
-        doc(db,'driverAvailability',uid)
-      );
+      const batch = writeBatch(db);
+      batch.delete(doc(db,'driverAvailability',uid));
+      batch.delete(doc(db,'nearbyTaxis',uid));
+      await batch.commit();
 
     }catch(error){
 
@@ -2729,7 +2730,8 @@ async function abPublishAvailability(){
 
       const c = position.coords;
 
-      await setDoc(
+      const batch = writeBatch(db);
+      batch.set(
         doc(db,'driverAvailability',uid),
         {
           online:true,
@@ -2739,6 +2741,8 @@ async function abPublishAvailability(){
           updatedAt:serverTimestamp()
         }
       );
+      batch.set(doc(db,'nearbyTaxis',uid), {online:true, latitude:Math.round(c.latitude*100)/100, longitude:Math.round(c.longitude*100)/100, updatedAt:serverTimestamp()});
+      await batch.commit();
     });
 
     if(version !== abAvailableVersion)return;
@@ -3650,10 +3654,10 @@ function nearbyRefresh(){
  if(nearbyError){nearby.textContent='Nearby taxi locations unavailable.';return;}
  if(!center){nearby.textContent='Select pickup to see nearby taxis.';return;}
  const list=nearbyData.filter(d=>d.online===true&&d.updatedAt?.toMillis&&Date.now()-d.updatedAt.toMillis()<60000&&Number.isFinite(d.latitude)&&Number.isFinite(d.longitude)&&abRouteMap.distance(center,[d.latitude,d.longitude])<=5000);
- for(const d of list)L.marker([d.latitude,d.longitude],{icon:L.divIcon({html:'<svg width=32 height=32 viewBox="0 0 32 32"><rect x=7 y=2 width=18 height=28 rx=6 fill="#171717"/><rect x=8 y=1 width=16 height=28 rx=6 fill="#ffcf24" stroke="#333"/><path d="M11 7H21L23 12H9ZM10 21H22L20 25H12Z" fill="#454545"/><rect x=12 y=14 width=8 height=5 rx=1 fill="#fff"/></svg>',className:'abTaxiMarker',iconSize:[32,32]})}).bindPopup('Available taxi').addTo(nearbyLayer);
+ for(const d of list)L.marker([d.latitude,d.longitude],{icon:L.divIcon({html:'<svg width=32 height=32 viewBox="0 0 32 32"><rect x=7 y=2 width=18 height=28 rx=6 fill="#171717"/><rect x=8 y=1 width=16 height=28 rx=6 fill="#ffcf24" stroke="#333"/><path d="M11 7H21L23 12H9ZM10 21H22L20 25H12Z" fill="#454545"/><rect x=12 y=14 width=8 height=5 rx=1 fill="#fff"/></svg>',className:'abTaxiMarker',iconSize:[32,32]})}).bindPopup('Available taxi — approximate location').addTo(nearbyLayer);
  nearby.textContent=list.length+' recently online taxi'+(list.length===1?'':'s')+' within 5 km';
 }
-onAuthStateChanged(auth,user=>{if(nearbyStop)nearbyStop();nearbyStop=null;nearbyData=[];nearbyError=false;if(nearbyLayer)nearbyLayer.clearLayers();if(user)nearbyStop=onSnapshot(query(collection(db,'driverAvailability'),where('online','==',true)),snap=>{nearbyData=snap.docs.filter(d=>d.id!==user.uid).map(d=>d.data());nearbyRefresh();},()=>{nearbyError=true;nearbyRefresh();});});
+onAuthStateChanged(auth,user=>{if(nearbyStop)nearbyStop();nearbyStop=null;nearbyData=[];nearbyError=false;if(nearbyLayer)nearbyLayer.clearLayers();if(user)nearbyStop=onSnapshot(query(collection(db,'nearbyTaxis'),where('online','==',true)),snap=>{nearbyData=snap.docs.filter(d=>d.id!==user.uid).map(d=>d.data());nearbyRefresh();},()=>{nearbyError=true;nearbyRefresh();});});
 setInterval(nearbyRefresh,5000);
 el('abTripCard').querySelector('.car').innerHTML='<svg viewBox="0 0 100 55" aria-hidden="true"><ellipse cx="50" cy="47" rx="44" ry="5" fill="#ddd"/><path d="M8 34L17 28 30 13Q34 9 43 9H65L82 28 92 32 95 43H5Z" fill="#ffcf24" stroke="#171717" stroke-width="2"/><path d="M24 27L35 14H48V27ZM53 14H64L76 27H53Z" fill="#333"/><rect x="44" y="4" width="16" height="6" rx="2" fill="#171717"/><circle cx="24" cy="43" r="9" fill="#171717"/><circle cx="77" cy="43" r="9" fill="#171717"/><circle cx="24" cy="43" r="4" fill="#aaa"/><circle cx="77" cy="43" r="4" fill="#aaa"/></svg>';
 
