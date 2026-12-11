@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AB Ride</title>
+<title>AB Ride V26</title>
 <!-- V23: large junction guidance and map-first follow mode. V22: opt-in road guidance and follow mode. V21: synchronized pickup and passenger tracking. V20: active driver journey, navigation and history; existing booking payload unchanged -->
 <style>
 *{box-sizing:border-box}
@@ -78,6 +78,26 @@ body.ab12map main{padding:0;max-width:640px}body.ab12map header,body.ab12map #ac
 body.ab12map #passenger{margin:0;border-radius:0;height:100dvh;overflow:hidden;background:#e5e9e5}
 body.ab12map #abMapHome{position:absolute;inset:0 0 42%;border-radius:0;overflow:hidden}body.ab12map #abMapHome #abRouteMap{height:100%!important;width:100%;border-radius:0!important}body.ab12map #abMapHome>button{position:absolute;bottom:26px;right:4px;z-index:410;background:white}body.ab12map #abNearbyStatus{position:absolute;bottom:0;left:0;z-index:410;background:#fffffff0;padding:5px 10px;max-width:75%}
 body.ab12map #passenger>h2,body.ab12map #passenger>h3,body.ab12map #myrides{display:none}body.ab12map #booking{position:absolute;inset:53% 0 0;background:white;border-radius:26px 26px 0 0;z-index:420;padding:20px 16px 150px;overflow:auto;box-shadow:0 -4px 20px #0002}body.ab12map.ab12expanded #booking{top:25%}body.ab12map #bookingStatus{position:fixed;bottom:75px;left:0;right:0;z-index:610;background:white;margin:0;padding:4px 16px;font-size:12px}body.ab12map #abTripReview{margin:0;padding:0;box-shadow:none}body.ab12map #abTripReview:before{display:none}body.ab12map #abTripCard{margin:12px 0;padding:14px 10px}body.ab12map #abTripReview>p{margin:5px 0}body.ab12map #gpsMap{display:none!important}body.ab12map #abRequestDock{padding:10px 16px max(12px,env(safe-area-inset-bottom))}body.ab12map #abRequestDock button{background:#171717;color:#ffcf24}#ab12Top{display:none}body.ab12map #ab12Top{display:flex;position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:430;gap:8px;align-items:center}#ab12Top button{background:white;border-radius:50%;width:48px;box-shadow:0 2px 12px #0002}#ab12Pickup{background:white;border-radius:24px;padding:12px;flex:1;text-align:center;font-size:13px;font-weight:650;box-shadow:0 2px 12px #0002}#ab12Handle{display:none}body.ab12map #ab12Handle{display:block;width:100%;min-height:30px;background:white;margin:-12px 0 4px;padding:0;color:#555;font-size:12px}#ab12Handle:before{content:'';display:block;width:42px;height:4px;border-radius:4px;background:#ccc;margin:3px auto}body.ab12map #abRouteMap .leaflet-control-zoom{margin-top:76px}body.ab12map #abV11TrackWrap{display:none!important}body.ab12map #ab12Enter{display:none}#ab12Enter{width:100%;background:#171717;color:#ffcf24}body.ab12map #ab12Edit{display:block}#ab12Edit{display:none;width:100%;background:#f3f3f3}body.ab12map.ab12quoted #ab12Inputs{display:none}body.ab12map:not(.ab12quoted) #abTripReview{display:none}body.ab12map #ab12Inputs{display:block}body.ab12map #ab12Inputs #abSearchStatus{font-size:13px}body.ab12map #ab12Inputs #gpsMessage{font-size:12px}body.ab12map #ab12Inputs #abRouteControls{font-size:12px}body.ab12map #ab12Inputs #abFareDetails{font-size:12px}body.ab12map #ab12Edit{margin:6px 0}body.ab12map:not(.ab12quoted) #ab12Edit{display:none}body.ab12map #abRequestDock button:disabled{opacity:.55}
+</style>
+
+<style id="ab26Style">
+body.ab12map #abMapHome{inset:0;}
+body.ab12map #abMapHome>button{bottom:49%;}
+body.ab12map #abNearbyStatus{bottom:48%;}
+body.ab12map #booking{top:53%;}
+body.ab12map.ab12expanded #booking{top:25%;}
+body.ab26accepted #passenger{position:relative;min-height:100dvh;padding:0;}
+body.ab26accepted #abV11Live article{display:flex;flex-direction:column;padding:0 14px 12px;gap:8px;background:white;}
+body.ab26accepted #abV11Live article>.ab26LiveMap{order:-1;height:64dvh!important;min-height:260px;margin:0 -14px;border-radius:0!important;}
+body.ab26accepted #abV11Live article>h3{font-size:21px;margin:4px 0;}
+body.ab26accepted #abV11Live article>p{margin:3px 0;font-size:14px;}
+body.ab26accepted #ab15Panel{margin:0;border-radius:20px;padding:12px 16px;box-shadow:none;}
+body.ab26accepted #ab15Heading,body.ab26accepted #ab15Route{display:none;}
+body.ab26accepted #ab15Quote{border:0;padding:8px;background:#f4f4f4;font-size:14px;}
+body.ab26accepted #ab26Voice,body.ab12map #ab26Voice{position:fixed;top:max(65px,calc(env(safe-area-inset-top) + 52px));right:8px;z-index:500;padding:0!important;max-width:180px;}
+body.ab26accepted #ab26Voice{top:max(8px,env(safe-area-inset-top));}
+#ab26Voice button{font-size:11px;padding:8px;box-shadow:0 2px 8px #0002;}
+#ab26Voice small{display:block;background:white;font-size:10px;}
 </style>
 </head>
 <body>
@@ -1339,6 +1359,7 @@ startSession = function(user){
         const mapBox =
           document.createElement('div');
 
+        mapBox.classList.add('ab26LiveMap');
         mapBox.style.height = '420px';
         mapBox.style.borderRadius = '12px';
         mapBox.hidden = false;
@@ -3775,13 +3796,15 @@ function ab15Refresh(){
  const active=abPassengerActive[0], user=auth.currentUser;
  const key=active?.id||'';
  if(key!==ab15Key){ab15Key=key;ab15Dismissed=false;}
- const showActive=!!user&&!!active&&!el('passenger').hidden&&!ab15Dismissed;
+ const showActive=!!user&&!!active&&!el('passenger').hidden&&(!ab15Dismissed||active.data().status==='Accepted');
+ document.body.classList.toggle('ab26accepted',showActive&&active.data().status==='Accepted');
  const changed=document.body.classList.contains('ab15active')!==showActive;
  document.body.classList.toggle('ab15active',showActive);ab15Panel.hidden=!showActive;
  if(!active&&ab15Previous){ab15Previous=false;gpsForm.reset();}
  if(!active||!user)return;
  ab15Previous=true;
  const r=active.data();
+ el('ab15Back').hidden=r.status==='Accepted';
  el('ab15Heading').textContent=r.status==='Accepted'?(r.pickedUpAt?'Journey in progress':'Driver accepted your ride'):'Finding your driver…';
  el('ab15Route').textContent=r.pickup+' → '+r.destination;
  const price=el('abTripPrice').textContent, time=el('abTripTime').textContent;
@@ -3918,7 +3941,7 @@ const ab24Audio=new Audio();
 let ab24Enabled=false, ab24Queue=[], ab24Seen=new Set(), ab24States=new Map(), ab24Busy=false, ab24Epoch=0;
 const ab24Button=document.createElement('button'); ab24Button.type='button'; ab24Button.textContent='Enable AB Ride voice announcements';
 const ab24Status=document.createElement('small'); ab24Status.setAttribute('role','status');
-const ab24Box=document.createElement('div'); ab24Box.style.cssText='padding:8px 16px'; ab24Box.append(ab24Button,ab24Status); el('passenger').before(ab24Box);
+const ab24Box=document.createElement('div'); ab24Box.id='ab26Voice'; ab24Box.style.cssText='padding:8px 16px'; ab24Box.append(ab24Button,ab24Status); el('passenger').before(ab24Box);
 function ab24Visible(){return !!auth.currentUser&&!el('passenger').hidden&&!document.hidden;}
 function ab24Stop(){ab24Epoch++;ab24Enabled=false;ab24Busy=false;ab24Queue=[];ab24Audio.pause();ab24Audio.removeAttribute('src');ab24Button.textContent='Enable AB Ride voice announcements';}
 function ab24Next(){if(!ab24Enabled||!ab24Visible()||ab24Busy||!ab24Queue.length)return; const name=ab24Queue.shift(), epoch=ab24Epoch;ab24Busy=true;ab24Audio.src=ab24Assets[name];ab24Audio.play().catch(()=>{if(epoch!==ab24Epoch)return;ab24Stop();ab24Status.textContent='Playback blocked. Tap Enable to try again.';});}
